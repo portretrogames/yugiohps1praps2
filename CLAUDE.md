@@ -6,7 +6,8 @@ O estado do projeto (versão atual, bugs abertos, o que foi testado onde) fica e
 `../INSTRUÇÕES IA/erros/CATALOGO-DE-ERROS.md`. Regras do time (Copilot, revisores,
 nunca apagar sem perguntar, bancada): `~/PROJETOS/CLAUDE.md`. Como o código funciona por
 dentro e "coisas que parecem erradas mas não são": `ARQUITETURA.md` (seções 5, 8 e 9).
-Checklists por subsistema: <PREENCHER: existe um CHECKLISTS.md para este port? Hoje não há>.
+Checklists por subsistema: ainda não existe `CHECKLISTS.md` neste port (o do SOTN é o exemplo);
+criar quando um subsistema (vídeo STR, save, ajustes, relocação) gerar a segunda regressão igual.
 
 ## Sobre o projeto
 <!-- O revisar.sh manda esta seção (até o próximo "## ") aos revisores: mantenha curta. -->
@@ -41,10 +42,15 @@ Checklists por subsistema: <PREENCHER: existe um CHECKLISTS.md para este port? H
 - EE R5900 a 294,912 MHz, FPU só precisão simples e não-IEEE; GS 4 MB; SPU2 2 MB.
 - **TLB:** remapear as entradas 13–15 (espelho baixo de `0x80000`–`0x200000`) **trava o
   console real**; só a entrada 47 é usada (`ARQUITETURA.md` seção 5).
-- RAM: <PREENCHER: tamanho do ELF e bss dentro dos 32 MB, e a folga do heap>.
+- RAM: `release/YFM_PS2.ELF` carrega 25,98 MB (text 9,07 MB, data 0,05 MB, bss 16,85 MB) dos 32 MB;
+  o 1º MB é do kernel, sobra ~5 MB para heap e pilha (medido em 27/11/2026). Aumento de bss ou
+  de buffer estático: conferir esta folga antes (`mips64r5900el-ps2-elf-size`).
 - Pendrive: ~260 KB/s (leitura do disco do jogo); vídeos STR a 15 quadros/s (MOVIE.STR usa
   150 setores/s); não pôr mais leitura no pendrive durante vídeo.
-- <PREENCHER: quadros/s alvo do jogo e do duelo; números medidos ficam no LEIA-PRIMEIRO>.
+- Quadros/s alvo: o ritmo do jogo original, com o VSync NTSC de 60 Hz (relógio cooperativo de
+  `src/pc/platform/platform_common.c`, `Platform_GameHz`); cenas e duelo seguem a taxa que o próprio jogo
+  pede. Não há alvo numérico separado para o duelo e ainda não há medição registrada no LEIA-PRIMEIRO:
+  ao medir (linha `quadro:` do log), anotar lá o valor e o lugar (PCSX2 ou console).
   Log em disco distorce o tempo (o `YFM-LOG.txt` passa a gravar em blocos de 16 KB depois
   dos 120 primeiros quadros).
 
@@ -57,10 +63,14 @@ Checklists por subsistema: <PREENCHER: existe um CHECKLISTS.md para este port? H
    tem o jogo dentro), `YFM-SAVE/`, `YFM-LOG.txt`, `tmp/`, `revisoes/`, `Tradução ptbr/`.
    Dentro de `Codigo/`, o `.bin`/`.cue` são só atalhos para `../ROM`. `git status` antes de
    cada commit.
-3. **Release no git:** <PREENCHER: o ELF no git (`release/YFM_PS2.ELF`) é de propósito?>.
+3. **Release no git:** o `release/YFM_PS2.ELF` versionado é **exceção intencional**: o workflow
+   `.github/workflows/release.yml` monta o zip a partir dele e confere (`strings`) que foi compilado com a
+   versão de `VERSAO`. Só commitar o ELF numa versão nova, junto com `VERSAO`; um ELF modificado de
+   teste não vai no commit.
    `release/criar-port.html` não entra (gerado, tem o ELF dentro).
 4. **Licença:** MIT (herdada do projeto base, `LICENSE`/`CREDITOS.md`); projeto gratuito,
-   de fãs. <PREENCHER: arquivos nossos levam cabeçalho SPDX?>.
+   de fãs. Os arquivos nossos (`src/ps2/`) não levam cabeçalho SPDX (hoje nenhum tem); a licença vale
+   pelo `LICENSE` na raiz. Não acrescentar SPDX em lote.
 5. **Português** nas respostas, nos comentários e nas mensagens de commit.
 6. **Tipos no EE:** `long` e ponteiros têm 64 bits no EE; no PS1 são 32. Em structs que
    espelham dados do jogo original use `int32_t`/`uint32_t`. Endereços da janela são
@@ -86,8 +96,14 @@ Checklists por subsistema: <PREENCHER: existe um CHECKLISTS.md para este port? H
 15. **Pasta `../Codigo - teste resolucao dobrada/`:** cópia separada de experimento, com git
     próprio. **Não misturar** com este `Codigo/` (nem copiar arquivos, commits ou ELF entre os
     dois sem pedido do Guilherme).
-16. **Flags de diagnóstico** nunca no pacote: <PREENCHER: quais são (ex.: `MEMORIES_MODE_AT`,
-    `YFM-VISUAL.txt`, `env.txt`) e se há script que as zere>.
+16. **Flags de diagnóstico** nunca no pacote. Não há flag de compilação (o `build.sh` e o
+    `ps2/build_ps2.py` não leem variável de ambiente de teste). Elas são de execução e só valem
+    com o ELF aberto por `host:` (`platform_ps2.c`): `env.txt` (linhas `CHAVE=VALOR`, ex.:
+    `MEMORIES_MODE_AT`, `PS2_GS_SELFTEST`, `PS2_DUMP_FRAME`, `PS2_SOFT_PICTURE`), `input.txt`
+    (`MEMORIES_INPUT`), `cmd.txt`, `shot.bin`, `dumps/`; no `host:` o ELF também liga
+    `MEMORIES_TRACE` e `PS2_GUEST_DUMP`. `YFM-VISUAL.txt` é ajuste do jogador (não é diagnóstico),
+    mas nenhum desses arquivos vai no pacote. Não há script que os zere: o `check.sh` apenas
+    reprova se algum aparecer no `git status`.
 
 ## Comandos (dentro de `Codigo/`)
 - **Ambiente (uma vez por shell):** `export PS2DEV=~/ps2dev/ps2dev PS2SDK=~/ps2dev/ps2dev/ps2sdk
@@ -95,9 +111,13 @@ Checklists por subsistema: <PREENCHER: existe um CHECKLISTS.md para este port? H
 - **Build:** `JOBS=8 sh build.sh` → `release/YFM_PS2.ELF` e `release/criar-port.html`
   (intermediários em `tmp/ps2/`; o ELF sai de `ps2/build_ps2.py`). Versão mostrada na
   abertura: arquivo `VERSAO`.
-- **Verificação rápida:** <PREENCHER: não existe `check.sh` neste port; qual é o comando de
-  conferência (build + `git status`)?>. Testes em `tests/ps2/` (`sha256_teste.c`,
-  `trapacas_teste.c`): <PREENCHER: como são rodados?>.
+- **Verificação rápida:** `./check.sh` (dentro de `Codigo/`): `JOBS=8 sh build.sh` + `git status`
+  reprovando arquivo do jogo ou de diagnóstico; sai com código != 0 se algo falhar. Usa o
+  `PS2DEV` do ambiente (ou `~/ps2dev/ps2dev`). Não roda os testes abaixo.
+- **Testes em `tests/ps2/`** (rodam no PC, com gcc, fora do build do PS2; cada um imprime `ok` e sai 0):
+  `gcc -std=c99 -Wall -fsanitize=address,undefined -I. -o /tmp/s tests/ps2/sha256_teste.c src/pc/guest/sha256.c && /tmp/s`
+  e `gcc -std=c99 -Wall -fsanitize=address,undefined -o /tmp/t tests/ps2/trapacas_teste.c src/ps2/trapacas.c && /tmp/t`
+  (o `sha256_teste` também deve mostrar `ba7816bf`). Rodar ao mexer em `sha256.c` ou `trapacas.c`.
 - **PCSX2 (`host:`):** copiar o ELF para dentro de `Codigo/` e
   `pcsx2 -batch -nogui -fastboot -elf "$PWD/YFM_TESTE.ELF"`; o jogo é lido pelos atalhos
   `.bin`/`.cue`. Script: `../INSTRUÇÕES IA/ferramentas-de-teste/pcsx2run.sh`. Entrada e fotos
@@ -109,8 +129,9 @@ Checklists por subsistema: <PREENCHER: existe um CHECKLISTS.md para este port? H
   LEIA-PRIMEIRO (seção Compilar).
 - **Comparar com o original:** `tools/compara/` (Mednafen; ver `tools/compara/LEIA-ME.md`).
 - **Pacote/release:** os ZIPs ficam em `../Github/`; a release sai pelo workflow
-  `.github/workflows/release.yml`, que confere `VERSAO` contra a tag. <PREENCHER: existe
-  script de pacote local?>.
+  `.github/workflows/release.yml`, que confere `VERSAO` contra a tag e o ELF.
+  Não existe script de pacote local: o zip do jogo sai pela Action; o zip do código-fonte
+  (`git archive`) e os ZIPs em `../Github/` são montados à mão, como em `../Github/COMO-PUBLICAR.md`.
 - **Bancada (PS2 real, PS2LINK):** `../INSTRUÇÕES IA/ferramentas-de-teste/bancada_yfm.sh
   <pasta_do_codigo> <saida> "passos"`. Antes de rodar, confira se há trava de bancada em
   uso (`/tmp/ps2_bancada.lock`, se existir); ao terminar, `ps2ctl off`. Falha de CPU:
