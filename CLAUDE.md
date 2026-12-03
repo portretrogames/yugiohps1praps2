@@ -147,3 +147,7 @@ criar quando um subsistema (vídeo STR, save, ajustes, relocação) gerar a segu
    achado (descartados com o motivo), pacote em `../Github/` quando for versão nova.
 6. Atualizar o LEIA-PRIMEIRO (e o catálogo, se foi erro) e reportar: o que mudou, onde foi
    testado (PCSX2 ou console) e como conferir no console.
+
+## Ferramentas comuns (03/12/2026)
+Use o que está em "Ferramentas do time" no `PORT RETROGAMES/CLAUDE.md`: `rgforge` (PCSX2 e console com veredito), monitor do kit (`KIT_MARCA`, `rgmon.py`), PCSX2/DuckStation com MCP e as skills `rg-*`.
+- **Monitor aqui:** o port ainda não usa o ps2-port-kit. Para usar o monitor: trazer o kit com `ps2-port-kit/ferramentas/sincronizar.sh --sem-snes` (combinar antes). DuckStation = oráculo do jogo original.
