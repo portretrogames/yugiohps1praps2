@@ -151,3 +151,6 @@ criar quando um subsistema (vídeo STR, save, ajustes, relocação) gerar a segu
 ## Ferramentas comuns (03/12/2026)
 Use o que está em "Ferramentas do time" no `PORT RETROGAMES/CLAUDE.md`: `rgforge` (PCSX2 e console com veredito), monitor do kit (`KIT_MARCA`, `rgmon.py`), PCSX2/DuckStation com MCP e as skills `rg-*`.
 - **Monitor aqui:** o port ainda não usa o ps2-port-kit. Para usar o monitor: trazer o kit com `ps2-port-kit/ferramentas/sincronizar.sh --sem-snes` (combinar antes). DuckStation = oráculo do jogo original.
+
+## Pendências do kit (04/12/2026)
+Ver `docs/PENDENCIAS_KIT.md`: testes na bancada nos modos de vídeo padrão (480p 4:3, 480p 16:9, 240p 4:3 pelo log; 480i só para a foto do 240p — kit 0.17.0).
