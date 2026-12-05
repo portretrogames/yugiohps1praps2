@@ -70,3 +70,7 @@ do jogo, sons do jogo no menu, transição em círculo).
 **Ideias para o Yu-Gi-Oh** (o agente decide):
 - Fundo: o tabuleiro de duelo ou a tela de título, do disco do jogador; caixas como as janelas do jogo;
   ícone: uma carta virando; sons do menu do jogo.
+
+## Estudos (não é do kit)
+
+Ver `docs/PENDENCIAS_ESTUDOS.md`: decompilação completa do Yu-Gi-Oh! FM achada em 04/12/2026 (referência; atenção à licença).
