@@ -742,7 +742,6 @@ static void tela_ajustes(void)
     }
     if (!pad_ok) return; /* sem controle não há o que escolher */
     if (!(quadro = memalign(64, AJUSTES_W * AJUSTES_H * 4))) return;
-    tema_carrega();
     boot_screen = 0;     /* daqui em diante o GS é do port, não da tela de texto */
     GsGpu_Init();
     if (from_disc) snprintf(situacao, sizeof(situacao), mc_ok ? "Saves: Memory Card (YFMPS2)" : "Sem Memory Card: os saves não ficam.");
@@ -838,7 +837,6 @@ static void tela_ajustes(void)
     mostra();
     free(quadro);
     quadro = NULL;
-    tema_libera();
 }
 
 static int test_slot_ok(unsigned char *state) { (void)state; return 1; }
@@ -1360,6 +1358,7 @@ int main(int argc, char **argv)
         printf("ps2: disco no CD, %llu bytes\n", size);
     }
     load_visual();
+    tema_carrega(); /* o tema vale para os AJUSTES e para a abertura; sai antes do jogo */
     tela_ajustes();
 
     {
@@ -1372,6 +1371,7 @@ int main(int argc, char **argv)
             Ps2_Stage("abertura terminou");
         }
     }
+    tema_libera();
 
     {
         struct timespec a, b;

@@ -6,6 +6,7 @@
  * Sem o .bin (ou com "-"), as telas sem o tema. Imprime "ok" e sai 0. */
 #include "ajustes.h"
 #include "tema_disco.h"
+#include "intro_qr.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -57,6 +58,10 @@ int main(int argc, char **argv) {
   t.t[1].ligada = 1;
   ajustes_trapacas(quadro, msx, &t, 1, -1, 12);
   grava(prefixo, "7_trapacas");
+  ajustes_titulo(quadro, msx, "versão 0.3.3 beta", 30);
+  grava(prefixo, "8_titulo");
+  ajustes_apoio(quadro, msx, 0, 1, &intro_qr[0][0], INTRO_QR_N);
+  grava(prefixo, "9_apoio");
   printf("ok\n");
   return 0;
 }

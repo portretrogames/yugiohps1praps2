@@ -27,6 +27,23 @@
 #define RATE 22050
 
 #include "gs_gpu.h"
+#include "ajustes.h"
+
+/* Com o tema do disco (ajustes.c): o título e a tela de apoio desenhados em
+ * 320 x 240 com a fonte e as caixas do jogo, e ampliados 2x (as 224 linhas do
+ * meio). A vinheta da Retrogames fica como é: ela é da Retrogames, não do jogo. */
+static uint32_t *tema_quadro;
+static uint32_t *canvas_px; /* o quadro 640 x 448 (abaixo) */
+
+static void amplia_tema(void)
+{
+    int x, y;
+    for (y = 0; y < H; y++) {
+        const uint32_t *o = tema_quadro + (size_t)(y / 2 + 8) * AJUSTES_W;
+        uint32_t *d = canvas_px + (size_t)y * W;
+        for (x = 0; x < W; x++) d[x] = o[x / 2];
+    }
+}
 
 /* Do heap e devolvidos no fim (o ELF ja ocupa quase toda a RAM). O quadro
  * vira CT32 no proprio lugar antes de ir para o GS e e refeito a cada quadro. */
@@ -267,7 +284,7 @@ static void support_screen(int frame, int can_go)
                 if (intro_qr[y][x] == '1') fill(ox + (q + x) * m, oy + (q + y) * m, m, m, 0x000000);
     }
     text_c(350, "Do exterior: ko-fi.com/guilhermesoti", 0x9FE0FF, 1);
-    text_c(372, "github.com/guilhermesoti/yugiohps1praps2", 0x9FE0FF, 1);
+    text_c(372, "github.com/portretrogames", 0x9FE0FF, 1);
     if (can_go && (frame / 30) % 2 == 0) text_cs(H - 48, "Pressione X ou START para jogar", 0xFFFFFF, 1);
     else if (!can_go) text_cs(H - 48, "Retrogames Patos de Minas", 0x8890B0, 1);
 }
@@ -293,6 +310,7 @@ void Ps2_Intro(int pad_ok, int audio_ok, int fast)
     canvas_px = memalign(128, W * H * 4);
     if (!canvas_px) return;
     canvas.pixels = canvas_px;
+    tema_quadro = ajustes_com_tema() ? memalign(64, AJUSTES_W * AJUSTES_H * 4) : NULL;
     printf("ps2: intro: fonte\n");
     Menu_PrepareFont();
     printf("ps2: intro: som\n");
@@ -378,6 +396,12 @@ void Ps2_Intro(int pad_ok, int audio_ok, int fast)
             if (f >= A_FADE) bright = 128 - (f - A_FADE) * 128 / (B_START - A_FADE);
         } else if (f < C_START) {
             int a = (f - B_START) * 6;
+            if (tema_quadro) {
+                ajustes_titulo(tema_quadro, NULL, "versão " YFM_VERSAO, f);
+                amplia_tema();
+                if (f < B_START + 20) bright = (f - B_START) * 128 / 20;
+                if (f >= B_FADE) bright = 128 - (f - B_FADE) * 128 / (C_START - B_FADE);
+            } else {
             text_cs(150, "Yu-Gi-Oh!", scale_rgb(0xF2C14E, a), 4);
             text_cs(208, "Forbidden Memories", scale_rgb(0xFFFFFF, a), 2);
             fill(W / 2 - 160, 238, 320, 2, scale_rgb(0xC8962E, a));
@@ -385,8 +409,14 @@ void Ps2_Intro(int pad_ok, int audio_ok, int fast)
             text_c(320, "versao " YFM_VERSAO "  -  projeto de fa, gratuito", scale_rgb(0x8890B0, a - 200), 1);
             if (f < B_START + 20) bright = (f - B_START) * 128 / 20;
             if (f >= B_FADE) bright = 128 - (f - B_FADE) * 128 / (C_START - B_FADE);
+            }
         } else {
-            support_screen(f - C_START, f >= C_START + 60);
+            if (tema_quadro) {
+                ajustes_apoio(tema_quadro, NULL, f - C_START, f >= C_START + 60, &intro_qr[0][0], INTRO_QR_N);
+                amplia_tema();
+            } else {
+                support_screen(f - C_START, f >= C_START + 60);
+            }
             if (f < C_START + 20) bright = (f - C_START) * 128 / 20;
         }
         if (leaving == 0) leave_at = f, leaving = 1;
@@ -402,6 +432,8 @@ void Ps2_Intro(int pad_ok, int audio_ok, int fast)
     if (audio_ok) audsrv_stop_audio();
     GsGpu_IntroFrame(NULL);
     free(sound);
+    free(tema_quadro);
+    tema_quadro = NULL;
     free(canvas_px);
     sound = NULL, canvas_px = NULL;
 }

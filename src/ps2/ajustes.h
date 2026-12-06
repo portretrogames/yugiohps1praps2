@@ -46,6 +46,11 @@ typedef struct {
 void ajustes_tema(const TemaDisco *t);
 /* A transição em círculo entre as telas: fora do raio (pontos, do centro), preto. */
 void ajustes_iris(uint32_t *destino, int raio);
+/* A abertura com o tema (intro_ps2.c, no mesmo quadro de 320 x 240): 1 = há tema. */
+int ajustes_com_tema(void);
+void ajustes_titulo(uint32_t *destino, const unsigned char *letras, const char *versao, int frame);
+/* qr: n linhas de n caracteres '0'/'1', cada uma seguida de um '\0' (intro_qr.h). */
+void ajustes_apoio(uint32_t *destino, const unsigned char *letras, int frame, int pode_seguir, const char *qr, int n);
 
 void ajustes_desenha(uint32_t *destino, const unsigned char *letras, const Ajustes *a, int frame);
 /* A lista das trapaças: `cursor` a marcada, `codigos` quantas vieram do

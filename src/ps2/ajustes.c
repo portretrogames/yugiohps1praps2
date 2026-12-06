@@ -732,3 +732,51 @@ void ajustes_trapacas(uint32_t *destino, const unsigned char *letras, const Trap
   texto_em(0, W, 195 + OY, linha, CINZA);
   texto_em(0, W, 206 + OY, "Valem no jogo; o save muda se salvar.", CINZA);
 }
+
+/* ---- a abertura com o tema (intro_ps2.c): o título e a tela de apoio ---- */
+
+int ajustes_com_tema(void) { return tema != NULL; }
+
+void ajustes_titulo(uint32_t *destino, const unsigned char *letras, const char *versao, int frame) {
+  px = destino;
+  fonte = letras;
+  fundo(frame);
+  faixa(52 + OY, 108);
+  texto_sombra(60 + OY, "YU-GI-OH!", DOURADO, 2);
+  texto_sombra(80 + OY, "FORBIDDEN MEMORIES", DOURADO, 2);
+  fill(W / 2 - 100, 99 + OY, 200, 1, 0xC8962E);
+  texto_em(0, W, 108 + OY, "Port nativo para PlayStation 2", BRANCO);
+  texto_em(0, W, 136 + OY, versao, CINZA);
+  texto_em(0, W, 148 + OY, "Projeto de fã, gratuito", CINZA);
+}
+
+void ajustes_apoio(uint32_t *destino, const unsigned char *letras, int frame, int pode_seguir, const char *qr, int n) {
+  static const struct { const char *t; uint32_t c; } linhas[] = {
+      {"Este port é gratuito", BRANCO}, {"e sempre vai ser.", BRANCO}, {"", 0},
+      {"Se ele te divertiu,", TEXTO}, {"ajude a fazer os", TEXTO}, {"próximos ports, como", TEXTO},
+      {"o Tekken 3 para PS2.", TEXTO}, {"", 0},
+      {"Pix: aponte a câmera", DOURADO}, {"do celular para o QR.", DOURADO}};
+  px = destino;
+  fonte = letras;
+  fundo(frame);
+  faixa(14 + OY, 24);
+  texto_sombra(17 + OY, "APOIE O PROJETO", DOURADO, 2);
+  olhos_do_titulo(largura("APOIE O PROJETO", 2));
+  fill(W / 2 - 90, 35 + OY, 180, 1, 0xC8962E);
+  caixa(LX - 6, 44 + OY, 160, 120, 0);
+  for (int i = 0; i < (int)(sizeof(linhas) / sizeof(linhas[0])); i++)
+    if (linhas[i].t[0]) texto(LX + 2, 50 + OY + i * 11, linhas[i].t, linhas[i].c, 1);
+  /* O QR: 2 pontos por módulo e 3 módulos de borda branca, numa caixa de pedra. */
+  const int m = 2, q = 3, lado = (n + 2 * q) * m, qx = W - LX - lado, qy = 44 + OY + (120 - lado) / 2;
+  if (tema) moldura_pedra(qx - 6, qy - 6, lado + 12, lado + 12, 4, 1);
+  else fill(qx - 3, qy - 3, lado + 6, lado + 6, 0xC8962E);
+  fill(qx, qy, lado, lado, 0xFFFFFF);
+  for (int y = 0; y < n; y++)
+    for (int x = 0; x < n; x++)
+      if (qr[y * (n + 1) + x] == '1') fill(qx + (q + x) * m, qy + (q + y) * m, m, m, 0x000000);
+  faixa(172 + OY, 44);
+  texto_em(0, W, 176 + OY, "Do exterior: ko-fi.com/guilhermesoti", AZUL_CLARO);
+  texto_em(0, W, 188 + OY, "github.com/portretrogames", AZUL_CLARO);
+  if (pode_seguir && (frame / 30) % 2 == 0) texto_em(0, W, 202 + OY, "Pressione X ou START para jogar", BRANCO);
+  else if (!pode_seguir) texto_em(0, W, 202 + OY, "Retrogames Patos de Minas", CINZA);
+}

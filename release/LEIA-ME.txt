@@ -1,5 +1,5 @@
-Yu-Gi-Oh! Forbidden Memories - port nativo para PlayStation 2 (v0.3.2 beta)
-https://github.com/guilhermesoti/yugiohps1praps2
+Yu-Gi-Oh! Forbidden Memories - port nativo para PlayStation 2 (v0.3.3 beta)
+https://github.com/portretrogames/yugiohps1praps2
 
 COMO JOGAR
 1. Copie esta pasta YFM para o pendrive (FAT32 ou exFAT), por exemplo em APPS/YFM.

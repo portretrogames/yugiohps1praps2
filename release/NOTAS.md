@@ -1,5 +1,12 @@
 <!-- Texto para colar na página da release. O zip é anexado sozinho pela Action (.github/workflows/release.yml). -->
-Port **nativo** de Yu-Gi-Oh! Forbidden Memories (PS1, SLUS-01411) para PlayStation 2. Esta versão acerta o **som dos vídeos** e deixa o port mais firme no console.
+Port **nativo** de Yu-Gi-Oh! Forbidden Memories (PS1, SLUS-01411) para PlayStation 2. Esta versão dá às telas do port a **cara do próprio jogo**.
+
+## Novidades da 0.3.3 beta
+- **Telas com o visual do Yu-Gi-Oh:** a tela AJUSTES, as trapaças, o "A imagem apareceu?", o carregando, o título e a tela de apoio agora usam a **fonte do jogo** (com os acentos do português desenhados no mesmo estilo), **caixas com a pedra de hieróglifos** e o azul das janelas do jogo, uma **carta girando** ao lado da opção marcada e uma **transição em círculo** ao entrar e sair dos ajustes. Tudo é lido do seu disco na hora: nada do jogo vem no pacote.
+- As telas ficaram mais leves para desenhar (9,5 ms por quadro no PS2, dentro dos 60 quadros por segundo).
+- O `YFM-LOG.txt` diz qual PS2 está rodando (versão da BIOS e se é dos modelos SCPH-75000 em diante), para ajudar a achar erros que só aparecem em alguns consoles.
+- Testado num PS2 Slim de verdade em 480p 4:3, 480p 16:9, 240p e 480i.
+- Créditos da decompilação (Unchiga e memories-decomp) também no LEIA-ME do pacote; endereços atualizados para github.com/portretrogames.
 
 ## Novidades da 0.3.2 beta
 - **Som dos vídeos sem cortes:** o áudio do PS2 só guarda 53 ms de som por vez e o port tentava guardar 100 ms; ficava sempre cheio e cortava. Agora o port mede esse espaço e mantém o som em 2/3 dele, corrigindo aos poucos a diferença de relógio. Conferido num PS2 Slim de verdade: nenhum corte durante o vídeo de abertura.
@@ -40,6 +47,6 @@ Port **nativo** de Yu-Gi-Oh! Forbidden Memories (PS1, SLUS-01411) para PlayStati
 Achou um bug? Abra uma issue com o `YFM-LOG.txt` (ao lado do ELF; pela ISO, na pasta `YFMPS2` do memory card) e uma foto da tela.
 
 ## Apoie
-Projeto gratuito e sem fins lucrativos. Se quiser apoiar os próximos ports: Pix e Ko-fi na seção [Apoie o projeto](https://github.com/guilhermesoti/yugiohps1praps2#apoie-o-projeto).
+Projeto gratuito e sem fins lucrativos. Se quiser apoiar os próximos ports: Pix e Ko-fi na seção [Apoie o projeto](https://github.com/portretrogames/yugiohps1praps2#apoie-o-projeto).
 
-Créditos em [CREDITOS.md](https://github.com/guilhermesoti/yugiohps1praps2/blob/main/CREDITOS.md). Yu-Gi-Oh! é marca de Konami / Kazuki Takahashi; projeto de fã sem ligação com a Konami.
+Créditos em [CREDITOS.md](https://github.com/portretrogames/yugiohps1praps2/blob/main/CREDITOS.md). Yu-Gi-Oh! é marca de Konami / Kazuki Takahashi; projeto de fã sem ligação com a Konami.
