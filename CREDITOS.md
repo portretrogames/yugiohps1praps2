@@ -22,6 +22,9 @@ antes dele: abaixo está quem fez cada parte.
   colaboradores: a decompilação original em que o projeto acima se baseia. O código decompilado
   pertence aos seus autores.
 
+O trabalho desses dois projetos é usado aqui com o crédito acima. Se os autores do memories-decomp
+ou do FM Recompiled pedirem para mudar ou retirar alguma coisa, a gente atende.
+
 ## Ferramentas e bibliotecas do PlayStation 2
 
 - **[ps2dev](https://github.com/ps2dev/ps2dev)** — o compilador (`ee-gcc`) e as ferramentas para o

@@ -43,5 +43,10 @@ o pendrive. A ISO tem o seu jogo dentro: nao compartilhe.
 Problemas? Abra uma issue no GitHub com o arquivo YFM-LOG.txt (criado ao lado do ELF)
 e uma foto da tela.
 
+CREDITOS: o port e feito sobre o jogo decompilado do Yu-Gi-Oh! Forbidden Memories
+Recompiled (Unchiga e contribuidores, github.com/Unchiga) e do memories-decomp
+(krystalgamer e colaboradores, github.com/krystalgamer/memories-decomp). A lista
+completa esta no CREDITOS.md do GitHub.
+
 Este projeto e gratuito e sem fins lucrativos. Nao venda este arquivo.
 Yu-Gi-Oh! e marca de Konami / Kazuki Takahashi. Projeto de fa, sem ligacao com a Konami.

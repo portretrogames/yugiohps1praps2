@@ -9,6 +9,11 @@ Relatório: `Playstation 2/_ESTUDO/estudos/pesquisa-ps1-ps2-dev-2026-12-04.md`.
 > telas (06/12) usou as `notes/` e o `docs/asset-catalog.json` daqui. O cuidado com a licença vale para o
 > `src/game/` que já está no repositório (ver CREDITOS.md e LICENSE).
 
+> **Decisão do Guilherme (06/12/2026):** não fazer decompilação própria nem pedir autorização formal; manter os
+> créditos ao Unchiga e ao memories-decomp (CREDITOS.md, README, site e LEIA-ME do pacote) e, se algum autor pedir
+> para retirar ou mudar algo, atender. Plano B, só nesse caso: base recompilada (modelo psxrecomp + `ps1/` do kit,
+> como no Tekken 3), religando o `src/pc` pelos endereços.
+
 **O que é:** github.com/Unchiga/Yu-Gi-Oh-Forbidden-Memories-Recompiled (clonado em
 `~/estudos/Unchiga_YGO-FM-Recompiled`, commit `b816ea6` de 04/12/2026, 80 MB, sem dados do jogo).
 - Decompilação "matching" do SLUS_014.11 (USA): 1.134 de 1.134 funções do jogo em C que compila igual, byte a
