@@ -144,6 +144,12 @@ UNIT_FLAGS = {"src/pc/guest/main.c": ["-Dmain=Memories_PcMain"],
               "src/ps2/stubs_ps2.c": ["-fno-builtin"],
               "src/ps2/irx.S": ["-Wa,-I" + PS2SDK + "/iop/irx", "-Wa,-I" + os.path.join(ROOT, "src/ps2/mcicon")]}
 
+# ELF de TESTE da bancada nos modos de vídeo padrão (kit 0.17.0): KIT_TESTE_VIDEO=0..3 no
+# ambiente (o matriz_video.sh do kit passa). Só o platform_ps2.c muda; o ELF de verdade sai
+# sem a variável.
+if os.environ.get("KIT_TESTE_VIDEO", "") != "":
+    UNIT_FLAGS["src/ps2/platform_ps2.c"] = ["-DKIT_TESTE_VIDEO=" + str(int(os.environ["KIT_TESTE_VIDEO"]))]
+
 
 def compile_unit(job):
     source, obj, flags, build_src = job
@@ -156,11 +162,20 @@ def compile_unit(job):
         # .incbin: o ícone do memory card (src/ps2/mcicon) também conta.
         for name in ("icon.sys", "yfm.icn"):
             newest = max(newest, os.path.getmtime(os.path.join(ROOT, "src/ps2/mcicon", name)))
-    if os.path.exists(obj) and os.path.getmtime(obj) >= newest and os.path.getmtime(obj) >= HEADERS_TIME:
+    # As flags de cada objeto ficam num .flags ao lado: mudou a flag (ex. KIT_TESTE_VIDEO), recompila.
+    stamp, wanted = obj + ".flags", " ".join(flags)
+    try:
+        with open(stamp, encoding="utf-8") as handle:
+            same_flags = handle.read() == wanted
+    except OSError:
+        same_flags = not UNIT_FLAGS.get(source)  # objeto antigo, sem .flags: só os com flag própria refazem
+    if same_flags and os.path.exists(obj) and os.path.getmtime(obj) >= newest and os.path.getmtime(obj) >= HEADERS_TIME:
         return
     os.makedirs(os.path.dirname(obj), exist_ok=True)
     if path.endswith(".S"):
         run([CC, *flags, "-c", path, "-o", obj], cwd=os.path.dirname(build_src))
+        with open(stamp, "w", encoding="utf-8") as handle:
+            handle.write(wanted)
         return
     asm = obj[:-2] + ".s"
     run([CC, *flags, "-S", path, "-o", asm], cwd=os.path.dirname(build_src))
@@ -173,6 +188,8 @@ def compile_unit(job):
         # The game's calls to the C library it brought along become the
         # port's (config/pc/host_symbol_renames.txt), as on the PC.
         run([OBJCOPY, "--redefine-syms=" + os.path.join(ROOT, "config/pc/host_symbol_renames.txt"), obj])
+    with open(stamp, "w", encoding="utf-8") as handle:
+        handle.write(wanted)
 
 
 def symbols(objects):

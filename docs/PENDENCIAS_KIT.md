@@ -4,6 +4,12 @@ Cada item é do agente deste port: um por vez, com teste na bancada.
 
 ## Testes na bancada: modos de vídeo padrão (kit 0.17.0, 04/12/2026)
 
+> **FEITO em 06/12/2026** (Claude): `src/ps2/kit_teste_video.h` (cópia do kit), `tela_ajustes()` pula a tela no ELF de
+> teste, `ps2/build_ps2.py` lê `KIT_TESTE_VIDEO` (e recompila quando a flag muda), `tools/ps2/bancada/teste_video.sh`.
+> Rodar de `Codigo/`: `../../../ps2-port-kit/ferramentas/bancada/matriz_video.sh -- tools/ps2/bancada/teste_video.sh`.
+> Primeira rodada: os 4 modos ok (~59 q/s no jogo, vídeo 15 fps, áudio sem folga 0); fotos em
+> `ELF OU ISO TESTE/resultados/bancada/video/2026-12-06_1719/`.
+
 **Decisão do Guilherme para todos os ports:** o teste na bancada roda em
 - **480p 4:3** e **480p 16:9**, com fotos;
 - **240p 4:3**, conferido **só pelo log** (quadros/s, VRAM, erros), porque a captura UGREEN não sincroniza 240p;

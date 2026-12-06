@@ -38,6 +38,7 @@ extern int fileXioInit(void); /* newlib then goes through fileXio (iomanX device
 #include "pc/saves/save_menu.h"
 #include "pc/saves/deck_menu.h"
 #include "gs_gpu.h"
+#include "kit_teste_video.h"
 #include "ajustes.h"
 #include "trapacas.h"
 #include "pc/debug/cheats.h"
@@ -749,6 +750,21 @@ static void tela_ajustes(void)
     const char *aviso = NULL;
     aplica_idioma(); /* vê se a tradução está lá */
     trapacas_carrega();
+    {
+        /* ELF de teste da bancada (-DKIT_TESTE_VIDEO, kit 0.17.0): o modo do
+         * teste no lugar do salvo, sem a tela, sem perguntar se a imagem
+         * apareceu e sem gravar os ajustes. No ELF de verdade não faz nada. */
+        int v = GsGpu_Video() == VIDEO_480P, t = GsGpu_Wide(), entrelacado;
+        if (kit_teste_video(&v, &t, &entrelacado)) {
+#ifdef KIT_TESTE_VIDEO
+            GsGpu_SetWide(t);
+            GsGpu_SetVideo(entrelacado ? VIDEO_480I : v ? VIDEO_480P : VIDEO_240P);
+            printf("ps2: teste de video: %s (ELF de teste: ajustes nao gravados)\n",
+                   kit_teste_video_nome(KIT_TESTE_VIDEO));
+#endif
+            return;
+        }
+    }
     if (!pad_ok) return; /* sem controle não há o que escolher */
     if (!(quadro = memalign(64, AJUSTES_W * AJUSTES_H * 4))) return;
     tema_carrega();
@@ -1068,10 +1084,24 @@ void Platform_Frame(unsigned frame)
     Cards_Frame();
     Duelists_Frame();
     Tower_Frame();
+    if (frame == 1 || frame % 600 == 0) {
+        /* Quadros por segundo do jogo desde a última linha: é o que o teste
+         * em 240p confere pelo log (a captura da bancada não pega 240p). */
+        static uint64_t linha_us;
+        static unsigned linha_frame;
+        uint64_t agora = now_us();
+        if (linha_us && frame > linha_frame && agora > linha_us)
+            printf("ps2: frame %u (%u.%u q/s)\n", frame,
+                   (unsigned)((uint64_t)(frame - linha_frame) * 1000000u / (agora - linha_us)),
+                   (unsigned)((uint64_t)(frame - linha_frame) * 10000000u / (agora - linha_us) % 10));
+        else
+            printf("ps2: frame %u\n", frame);
+        linha_us = agora;
+        linha_frame = frame;
+    }
     /* Anything that left supervisor mode (an SDK call that entered and left
      * kernel mode) is put back before the game touches its memory again. */
     Ps2_EnterGuestMode();
-    if (frame == 1 || frame % 600 == 0) printf("ps2: frame %u\n", frame);
     {
         /* The game's accesses to PS1 physical addresses that the fault
          * handler served (sampler_ps2.c), each place once. */
