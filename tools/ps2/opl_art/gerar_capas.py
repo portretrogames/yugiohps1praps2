@@ -150,7 +150,7 @@ def back(W=242, H=344, S=3, shots=()):
             im.paste(t, (x, y))
             d.rectangle([x - 3, y - 3, x + tw + 2, y + tw * 3 // 4 + 2], outline=GOLD, width=3)
         y += tw * 3 // 4 + 30
-    text_center(d, w / 2, h - 110, "github.com/guilhermesoti/yugiohps1praps2", font(SANS, int(w * 0.033)), (160, 200, 255))
+    text_center(d, w / 2, h - 110, "github.com/portretrogames/yugiohps1praps2", font(SANS, int(w * 0.033)), (160, 200, 255))
     text_center(d, w / 2, h - 70, "Yu-Gi-Oh! é marca de Konami / Kazuki Takahashi", font(SANS, int(w * 0.03)), (150, 150, 180))
     return im.convert("RGB").resize((W, H), Image.LANCZOS)
 
