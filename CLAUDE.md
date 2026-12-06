@@ -118,6 +118,10 @@ criar quando um subsistema (vídeo STR, save, ajustes, relocação) gerar a segu
   `gcc -std=c99 -Wall -fsanitize=address,undefined -I. -o /tmp/s tests/ps2/sha256_teste.c src/pc/guest/sha256.c && /tmp/s`
   e `gcc -std=c99 -Wall -fsanitize=address,undefined -o /tmp/t tests/ps2/trapacas_teste.c src/ps2/trapacas.c && /tmp/t`
   (o `sha256_teste` também deve mostrar `ba7816bf`). Rodar ao mexer em `sha256.c` ou `trapacas.c`.
+- **Telas antes do jogo no PC** (`tests/ps2/telas_pc.c`): `gcc -std=c99 -Wall -Wextra -fsanitize=address,undefined
+  -Isrc/ps2 -o /tmp/telas tests/ps2/telas_pc.c src/ps2/ajustes.c src/ps2/tema_disco.c src/ps2/trapacas.c -lm &&
+  /tmp/telas "<o .bin do jogo>" /tmp/telas_` grava PPM de cada tela com o tema lido do disco (`-` no lugar
+  do .bin: sem o tema). Rodar ao mexer em `ajustes.c` ou `tema_disco.c`.
 - **PCSX2 (`host:`):** copiar o ELF para dentro de `Codigo/` e
   `pcsx2 -batch -nogui -fastboot -elf "$PWD/YFM_TESTE.ELF"`; o jogo é lido pelos atalhos
   `.bin`/`.cue`. Script: `../INSTRUÇÕES IA/ferramentas-de-teste/pcsx2run.sh`. Entrada e fotos

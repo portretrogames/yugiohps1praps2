@@ -4,6 +4,11 @@
 
 Relatório: `Playstation 2/_ESTUDO/estudos/pesquisa-ps1-ps2-dev-2026-12-04.md`.
 
+> **Nota de 06/12/2026 (Claude):** este port **já é feito sobre esse projeto** (CREDITOS.md: `src/game/`, `src/pc/`,
+> `tools/` e `notes/` vêm do Unchiga, commit `36d499c`); a pesquisa achou o commit mais novo, `b816ea6`. O tema das
+> telas (06/12) usou as `notes/` e o `docs/asset-catalog.json` daqui. O cuidado com a licença vale para o
+> `src/game/` que já está no repositório (ver CREDITOS.md e LICENSE).
+
 **O que é:** github.com/Unchiga/Yu-Gi-Oh-Forbidden-Memories-Recompiled (clonado em
 `~/estudos/Unchiga_YGO-FM-Recompiled`, commit `b816ea6` de 04/12/2026, 80 MB, sem dados do jogo).
 - Decompilação "matching" do SLUS_014.11 (USA): 1.134 de 1.134 funções do jogo em C que compila igual, byte a

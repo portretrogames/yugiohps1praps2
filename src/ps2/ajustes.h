@@ -38,13 +38,14 @@ typedef struct {
     int trapacas;         /* quantas ligadas */
 } Ajustes;
 
-/* O fundo temático: artes de cartas lidas do disco do jogador (n artes de
- * ARTE_W x ARTE_H, 8 bits por ponto, e as paletas de 256 cores do PS1, 15
- * bits). Com n = 0 volta o fundo azul com estrelas. Os buffers são do
- * chamador e precisam durar enquanto as telas forem desenhadas. */
-#define ARTE_W 102
-#define ARTE_H 96
-void ajustes_artes(const uint8_t *indices, const uint16_t *paletas, int n);
+/* O tema (kit 0.21.0): artes de cartas no fundo, a fonte do jogo, as caixas
+ * de pedra e a carta girando, lidos do disco do jogador (tema_disco.h).
+ * NULL volta o fundo azul com estrelas e a fonte 8x8. O TemaDisco é do
+ * chamador e precisa durar enquanto as telas forem desenhadas. */
+#include "tema_disco.h"
+void ajustes_tema(const TemaDisco *t);
+/* A transição em círculo entre as telas: fora do raio (pontos, do centro), preto. */
+void ajustes_iris(uint32_t *destino, int raio);
 
 void ajustes_desenha(uint32_t *destino, const unsigned char *letras, const Ajustes *a, int frame);
 /* A lista das trapaças: `cursor` a marcada, `codigos` quantas vieram do

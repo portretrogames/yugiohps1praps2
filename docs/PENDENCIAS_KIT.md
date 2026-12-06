@@ -42,6 +42,12 @@ Não há 240p 16:9: o 16:9 só existe no 480p (kit 0.9.6). O ELF de verdade não
 
 ## Kit 0.21.0 — telas com o tema do jogo (como no Mario)
 
+> **FEITO em parte, 06/12/2026** (Claude), pelo primeiro caminho (tema no código do port, sem as telas do kit):
+> fundo com as artes de cartas, a fonte do jogo com os acentos desenhados no estilo dela, caixas com a pedra
+> de hieróglifos e o azul das janelas, a carta girando ao lado da linha marcada e a íris na entrada e na
+> saída. Tudo lido do disco do jogador (`src/ps2/tema_disco.c`). **Falta:** os sons do menu do jogo e o tema
+> na abertura (`intro_ps2.c`, com o QR) e na tela de erro.
+
 Pedido do Guilherme: as telas antes do jogo (AJUSTES, teste do vídeo, trapaças, carregando, erro, o título e a
 tela de apoio com o QR) com a cara **deste** jogo, como no port do Super Mario World (cena do jogo atrás, caixas no
 estilo das mensagens do jogo, a fonte do jogo, a moeda girando ao lado da linha marcada, os sons do jogo no menu).
@@ -82,6 +88,9 @@ do jogo, sons do jogo no menu, transição em círculo).
 Ver `docs/PENDENCIAS_ESTUDOS.md`: decompilação completa do Yu-Gi-Oh! FM achada em 04/12/2026 (referência; atenção à licença).
 
 ## Kit 0.22.0 — modelo do PS2 no log + ideias das pesquisas de 04/12/2026
+
+> **FEITO em 06/12/2026** (Claude): `src/ps2/kit_console.h` (cópia do kit) e a linha `PS2: BIOS ...` no log,
+> logo depois de achar o disco.
 
 Relatórios: `Playstation 2/_ESTUDO/estudos/pesquisa-ps1-ps2-dev-2026-12-04.md` e `pesquisa-snes-dev-2026-12-04.md`.
 

@@ -145,10 +145,19 @@ viram `0xC004xxxx` (negativos). `Memories_Icall` (`thunk.S`) faz assim:
   diminuir a altura ou embaça (bilinear) ou some com linhas (sem filtro). O código continua em
   `gs_gpu.c`, parado em 100%. `YFM-VISUAL.txt`: quatro dígitos + `aa` (o tamanho, sempre 100%) + a
   posição x e y (`A` = -16, `I` = 0, `Q` = 16).
-- **Fundo temático**: `tema_carrega()` (platform_ps2.c) lê do disco 8 artes de cartas do
-  `WA_MRG.MRG` (LBA 10102; carta n em 1478656 + (n-1)*14336: 102x96, 8 bits, CLUT do PS1 em +9792)
-  e `ajustes.c` (`mosaico`) desenha fileiras que rolam, escurecidas para o índigo; `faixa()`
-  escurece atrás do texto solto. As artes são liberadas antes do jogo (`tema_libera`).
+- **Tema das telas antes do jogo** (kit 0.21.0, 06/12/2026): `tema_disco.c` lê do disco do jogador, na
+  hora, do `WA_MRG.MRG` (LBA 10102): 8 artes de cartas (carta n em 1478656 + (n-1)*14336: 102x96, 8 bits,
+  CLUT em +9792), a página das fontes do jogo (11829248: 4 bits, 128 bytes por linha; a pequena 8x12 em
+  0..71 e a grande 16x16 em 72..167, nas posições do `func_80035E20`, ver `retail_cell` em
+  `src/pc/text/glyphs.c`), o redemoinho do verso das cartas (17647616, CLUT 17733632) e a pedra com
+  hieróglifos (`UI/panel_hieroglyph`, 11911232, CLUT 11927712). `ajustes.c` desenha com isso: o mosaico
+  das artes no fundo, a fonte do jogo (cada índice de 4 bits é um tom: 1 o contorno, 2..15 do escuro ao
+  claro; largura pela tinta de cada letra; os acentos desenhados no estilo dela, `marca()`), as caixas
+  com borda de pedra e o azul das janelas (`caixa`, `barra`, `moldura_pedra`), a carta girando ao lado
+  da linha marcada (`carta_girando`) e a íris na entrada e na saída dos AJUSTES (`ajustes_iris`). Sem o
+  disco certo (`tema_disco_le` confere a letra A), volta o visual de estrelas com a fonte 8x8. Tudo é
+  liberado antes do jogo (`tema_libera`). Ver no PC: `tests/ps2/telas_pc.c`. Falta: os sons do menu
+  do jogo (a SPU só sobe com o jogo) e o tema na abertura (`intro_ps2.c`) e na tela de erro.
 - **Trapaças** (`trapacas.c`/`.h`, teste em `tests/ps2/trapacas_teste.c`): as prontas usam
   `pc/debug/cheats.c` do projeto base (as opções `SET_CHEAT_*` e, uma vez quando o save fica
   ativo, `Cheats_TopUpAllCards`/`UnlockAllFreeDuelists`/`SetStarchips`); os códigos GameShark

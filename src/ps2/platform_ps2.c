@@ -39,7 +39,9 @@ extern int fileXioInit(void); /* newlib then goes through fileXio (iomanX device
 #include "pc/saves/deck_menu.h"
 #include "gs_gpu.h"
 #include "kit_teste_video.h"
+#include "kit_console.h"
 #include "ajustes.h"
+#include "tema_disco.h"
 #include "trapacas.h"
 #include "pc/debug/cheats.h"
 #include "pc/platform/settings.h"
@@ -577,60 +579,31 @@ static int confirma_video(void)
     return 0;
 }
 
-/* ---- O tema das telas antes do jogo: artes de cartas do disco do jogador ----
- * As artes ficam no \DATA\WA_MRG.MRG, que começa no setor 10102 do
- * Forbidden Memories (USA) (o único disco que o port aceita): a da carta n
- * em 1478656 + (n - 1) * 14336, 102 x 96 pontos de 8 bits, e a paleta de
- * 256 cores logo depois, em + 9792 (docs/asset-catalog.json). O .bin tem
- * setores de 2352 bytes (MODE2/2352): os 2048 de dados começam no 24. */
-static const int tema_cartas[] = {1, 35, 82, 22, 38, 21, 58, 69}; /* Olhos Azuis, Mago Negro, Olhos
-                                                                    Vermelhos, Caveira, Gaia, Exódia,
-                                                                    Kuriboh, Dragão Milenar */
-#define TEMA_N ((int)(sizeof(tema_cartas) / sizeof(tema_cartas[0])))
-static uint8_t *tema_idx;
-static uint16_t *tema_pal;
+/* ---- O tema das telas antes do jogo (kit 0.21.0), do disco do jogador ----
+ * Artes de cartas para o fundo, a fonte do jogo, o verso das cartas e a
+ * pedra das janelas, lidos do WA_MRG.MRG na hora (tema_disco.c). Nada do
+ * jogo vai no ELF; sem o disco certo, as telas ficam no visual de estrelas. */
+static TemaDisco *tema_dados;
 static const char *tema_disco; /* main(): o .bin achado */
-
-static int le_mrg(FILE *f, uint32_t pos, void *destino, size_t n)
-{
-    uint8_t *d = destino;
-    while (n) {
-        uint32_t setor = 10102 + pos / 2048, dentro = pos % 2048;
-        size_t parte = 2048 - dentro < n ? 2048 - dentro : n;
-        if (fseek(f, (long)setor * 2352 + 24 + (long)dentro, SEEK_SET) || fread(d, 1, parte, f) != parte) return 0;
-        d += parte, pos += (uint32_t)parte, n -= parte;
-    }
-    return 1;
-}
 
 static void tema_carrega(void)
 {
-    FILE *f;
-    int k, ok = 1;
-    if (!tema_disco || !(f = fopen(tema_disco, "rb"))) return;
-    tema_idx = malloc((size_t)TEMA_N * ARTE_W * ARTE_H);
-    tema_pal = malloc((size_t)TEMA_N * 256 * 2);
-    for (k = 0; ok && tema_idx && tema_pal && k < TEMA_N; k++) {
-        uint32_t pos = 1478656u + (uint32_t)(tema_cartas[k] - 1) * 14336u;
-        ok = le_mrg(f, pos, tema_idx + (size_t)k * ARTE_W * ARTE_H, (size_t)ARTE_W * ARTE_H) &&
-             le_mrg(f, pos + 9792, tema_pal + (size_t)k * 256, 512);
-    }
-    fclose(f);
-    if (ok && tema_idx && tema_pal) {
-        ajustes_artes(tema_idx, tema_pal, TEMA_N);
-        printf("ps2: tema: %d artes de cartas do disco\n", TEMA_N);
+    if (!tema_disco || !(tema_dados = memalign(64, sizeof(TemaDisco)))) return;
+    if (tema_disco_le(tema_disco, tema_dados)) {
+        ajustes_tema(tema_dados);
+        printf("ps2: tema: fonte, caixas e %d artes de cartas do disco\n", TEMA_ARTES);
     } else {
-        printf("ps2: tema: as artes não foram lidas (fundo de estrelas)\n");
-        free(tema_idx), free(tema_pal);
-        tema_idx = NULL, tema_pal = NULL;
+        printf("ps2: tema: nao lido do disco (fundo de estrelas)\n");
+        free(tema_dados);
+        tema_dados = NULL;
     }
 }
 
 static void tema_libera(void)
 {
-    ajustes_artes(NULL, NULL, 0);
-    free(tema_idx), free(tema_pal);
-    tema_idx = NULL, tema_pal = NULL;
+    ajustes_tema(NULL);
+    free(tema_dados);
+    tema_dados = NULL;
 }
 
 /* ---- Trapaças (trapacas.h): as prontas e os códigos do TRAPACAS.TXT ----
@@ -740,6 +713,7 @@ static int tela_trapacas(void)
 /* AJUSTES: a tela aparece em 480i (toda TV mostra, pelo AV e pelo HDMI), e o modo escolhido
  * vale para o jogo. Com tudo salvo, começa sozinha em 5 s, até apertarem
  * um botão. Um modo de vídeo novo pergunta se a imagem apareceu. */
+static uint64_t now_us(void);
 static void tela_ajustes(void)
 {
     static char situacao[64], aviso_texto[64];
@@ -747,6 +721,7 @@ static void tela_ajustes(void)
               salvo_px = GsGpu_PosicaoX(),
               salvo_py = GsGpu_PosicaoY();
     int contagem = ajustes_salvos, trapacas_mudou = 0;
+    int aberta = 0; /* a íris de entrada só na primeira vez */
     const char *aviso = NULL;
     aplica_idioma(); /* vê se a tradução está lá */
     trapacas_carrega();
@@ -820,10 +795,21 @@ static void tela_ajustes(void)
             }
             if (saindo < 0 && contagem && frame >= 5 * 60) saindo = frame;
             a.segundos = contagem ? 5 - frame / 60 : -1;
-            ajustes_desenha(quadro, msx, &a, frame);
-            if (saindo >= 0 && frame - saindo > 8) break;
+            {
+                /* Quanto custa desenhar a tela (o fundo e o tema, por quadro): no log. */
+                static uint64_t gasto;
+                uint64_t antes = now_us();
+                ajustes_desenha(quadro, msx, &a, frame);
+                gasto += now_us() - antes;
+                if (frame == 119) printf("ps2: ajustes: %u us por quadro (media de 120)\n", (unsigned)(gasto / 120)), gasto = 0;
+            }
+            /* A transição em círculo (kit 0.21.0): abre na entrada, fecha na saída. */
+            if (saindo >= 0) ajustes_iris(quadro, 200 - (frame - saindo) * 16);
+            else if (frame < 12 && !aberta) ajustes_iris(quadro, frame * 17);
+            if (saindo >= 0 && frame - saindo > 12) break;
             mostra();
         }
+        aberta = 1;
         contagem = 0;
         aviso = NULL;
         GsGpu_SetWide(a.tela);
@@ -1343,6 +1329,14 @@ int main(int argc, char **argv)
         } else {
             log_path[0] = 0;
         }
+    }
+    {
+        /* Qual PS2 é (kit 0.22.0): do SCPH-75000 em diante o IOP é outro, e um
+         * erro que só um jogador vê fica fácil de ligar ao modelo dele. */
+        KitConsole ps2;
+        char linha[KIT_CONSOLE_RESUMO_TAM];
+        kit_console_ler(&ps2);
+        printf("%s\n", kit_console_resumo(&ps2, linha, sizeof linha));
     }
     Ps2_Stage("disco: %s", disc);
     if (from_disc && !mc_ok) printf("ps2: sem cartao de memoria: os saves nao vao ficar\n");
