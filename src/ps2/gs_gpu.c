@@ -13,11 +13,12 @@
  * (gsr_banco) e o 16:9 largo (gsr_largo). O kit desenha no contexto 2 do GS
  * com a fila dele; este arquivo continua com a tela (PCRTC, modos de vídeo,
  * posição), os menus do port por cima, a imagem de 24 bits, a tela AJUSTES, a
- * abertura e a leitura da memória do GS. Ordem das duas filas: a do kit vai
+ * abertura. A leitura da memória do GS (gsr_ler) e o mapa do que só o GS desenhou (gsr_gs_mais_novo) também
+ * são do kit desde a parte 2 (kit 0.47.0). Ordem das duas filas: a do kit vai
  * antes de qualquer envio daqui (flush), e o kit esquece o estado dos
  * registradores depois que este arquivo mexe neles (gsr_estado_perdido).
  *
- * Where the GS has drawn what the CPU side has not seen (`gs_newer`, by
+ * Where the GS has drawn what the CPU side has not seen (gsr_gs_mais_novo, by
  * 64x32 block), a CPU read of it (StoreImage) reads the software copy; the
  * game draws into the display buffers, and reads back none of that in the
  * paths seen so far (it is only logged). */
@@ -31,6 +32,7 @@
 #include "pc/render/soft_gpu.h"
 #include "gs_gpu.h"
 #include "kit/gs_render.h"
+#include "kit/pcrtc.h"
 
 typedef uint64_t u64q;
 
@@ -40,7 +42,7 @@ enum {
     R_XYOFFSET = 0x18, R_PRMODECONT = 0x1A, R_TEXCLUT = 0x1C, R_TEXA = 0x3B, R_TEXFLUSH = 0x3F, R_SCISSOR = 0x40,
     R_ALPHA = 0x42, R_DIMX = 0x44, R_DTHE = 0x45, R_COLCLAMP = 0x46, R_TEST = 0x47, R_PABE = 0x49, R_FBA = 0x4A,
     R_FRAME = 0x4C, R_ZBUF = 0x4E, R_BITBLTBUF = 0x50, R_TRXPOS = 0x51, R_TRXREG = 0x52, R_TRXDIR = 0x53,
-    R_FINISH = 0x61
+    R_FINISH = 0x61 /* (não usado aqui desde a parte 2) */
 };
 #define PSM_CT32 0x00
 #define PSM_CT24 0x01
@@ -151,46 +153,13 @@ static void upload(int bp, int bw, int psm, int x, int y, int w, int h, const vo
     reg(R_TEXFLUSH, 0);
 }
 
-/* GS to host: w x h pixels of CT16 at (x, y) of PS1 VRAM into `out`
- * (16-byte aligned, w * h * 2 a multiple of 16), through VIF1 turned around. */
-#define VIF1_STAT ((volatile uint32_t *)0x10003C00)
-#define VIF1_FIFO ((volatile uint64_t *)0x10005000)
-#define D1_CHCR ((volatile uint32_t *)0x10009000)
-#define D1_MADR ((volatile uint32_t *)0x10009010)
-#define D1_QWC ((volatile uint32_t *)0x10009020)
-#define GS_BUSDIR ((volatile uint64_t *)0x12001040)
+/* GS to host: a leitura é a do kit (gsr_ler, pelo VIF1 virado ao contrário, a mesma de antes). */
 static void download_from(int bp, int fbw, int x, int y, int w, int h, uint16_t *out)
 {
-    unsigned qwc = (unsigned)(w * h * 2 + 15) / 16;
-    reg(R_BITBLTBUF, (uint64_t)bp | ((uint64_t)fbw << 16) | ((uint64_t)PSM_CT16 << 24));
-    reg(R_TRXPOS, (uint64_t)x | ((uint64_t)y << 16));
-    reg(R_TRXREG, (uint64_t)w | ((uint64_t)h << 32));
-    reg(R_FINISH, 0);
-    reg(R_TRXDIR, 1);
-    wait_idle();
-    FlushCache(0);
-    *VIF1_STAT = 1u << 23; /* FDR: VIF1 reads from the GS */
-    *GS_BUSDIR = 1;
-    *D1_QWC = qwc;
-    *D1_MADR = (uint32_t)(uintptr_t)out & 0x0FFFFFFFu;
-    *D1_CHCR = 0x100; /* start, to memory */
-    {
-        static int reads;
-        unsigned spin = 0;
-        while ((*D1_CHCR & 0x100) && ++spin < 50000000u) {}
-        if (spin >= 50000000u || reads++ < 2) {
-            extern void Ps2_Stage(const char *format, ...);
-            Ps2_Stage("GS leitura %d,%d %dx%d: %s", x, y, w, h, spin >= 50000000u ? "TRAVOU" : "ok");
-        }
-        spin = 0;
-        while (((*VIF1_STAT >> 24) & 0x1F) && ++spin < 50000000u) {}
-    }
-    *VIF1_STAT = 0;
-    *GS_BUSDIR = 0;
-    FlushCache(0);
-    reg(R_TRXDIR, 3);
+    if (used > 1) flush();
+    gsr_ler((uint32_t)bp * 256u, (unsigned)fbw, (unsigned)x, (unsigned)y, (unsigned)w, (unsigned)h, out);
 }
-static void download(int x, int y, int w, int h, uint16_t *out) { download_from(0, VRAM_FBW, x, y, w, h, out); }
+static void download(int x, int y, int w, int h, uint16_t *out) { gsr_ler_vram((unsigned)x, (unsigned)y, (unsigned)w, (unsigned)h, out); }
 
 /* ---- the PS1 GPU's state, in the kit's words (GsrEstado) ---- */
 static struct {
@@ -202,29 +171,11 @@ static struct {
     int bank;          /* bits 11-14 do E1 ou da página de um polígono: o banco de textura do port */
     int clip_x1, clip_y1, clip_x2, clip_y2;
 } gpu;
-static unsigned char gs_newer[16 * 16]; /* 64x32 blocks the GS drew since the CPU side last had them */
-static int area_marcada;               /* a área de desenho atual já está em gs_newer */
 static unsigned primitives;
 static unsigned frame_number;
 
-static void mark_drawn(int x0, int y0, int x1, int y1)
-{
-    int bx, by;
-    if (x0 > x1 || y0 > y1) return;
-    for (by = (y0 & 511) >> 5; by <= (y1 & 511) >> 5; by++)
-        for (bx = (x0 & 1023) >> 6; bx <= (x1 & 1023) >> 6; bx++) gs_newer[by * 16 + bx] = 1;
-}
-
-/* Um desenho na área de desenho: a área inteira vale como desenhada pelo GS (só para o aviso do
- * StoreImage, soft_gpu.c). */
-static inline void desenhou(void)
-{
-    primitives++;
-    if (!area_marcada) {
-        mark_drawn(gpu.clip_x1, gpu.clip_y1, gpu.clip_x2, gpu.clip_y2);
-        area_marcada = 1;
-    }
-}
+/* Um desenho (o kit marca a área como desenhada pelo GS: gsr_gs_mais_novo). */
+static inline void desenhou(void) { primitives++; }
 
 static inline GsrEstado estado(void)
 {
@@ -356,7 +307,6 @@ static void fill(int x, int y, int w, int h, uint32_t rgb)
 {
     if (w <= 0 || h <= 0) return;
     gsr_preencher((unsigned)x & 1023u, (unsigned)y & 511u, (unsigned)w, (unsigned)h, cor15(rgb));
-    mark_drawn(x, y, x + w - 1, y + h - 1);
 }
 
 size_t GsGpu_Gp0(const uint32_t *words, size_t count)
@@ -393,12 +343,10 @@ size_t GsGpu_Gp0(const uint32_t *words, size_t count)
             gpu.area_ini = word & 0xFFFFF;
             gpu.clip_x1 = word & 1023;
             gpu.clip_y1 = (word >> 10) & 511;
-            area_marcada = 0;
         } else if (command == 0xE4) {
             gpu.area_fim = word & 0xFFFFF;
             gpu.clip_x2 = word & 1023;
             gpu.clip_y2 = (word >> 10) & 511;
-            area_marcada = 0;
             FRAME_NOTE(" clip%d,%d-%d,%d", gpu.clip_x1, gpu.clip_y1, gpu.clip_x2, gpu.clip_y2);
         } else if (command == 0xE5) {
             gpu.ox = sx11(word);
@@ -426,7 +374,6 @@ static int shown_24_now;
 
 void GsGpu_Load(int x, int y, int w, int h)
 {
-    int bx, by;
     if (!active || w <= 0 || h <= 0) return;
     if (GsGpu_Trace) printf("ps2: load %d,%d %dx%d\n", x, y, w, h);
     antes_do_kit();
@@ -434,11 +381,6 @@ void GsGpu_Load(int x, int y, int w, int h)
     y &= 511;
     if (shown_24_now) gsr_enviar_adiado(SoftGpu_Vram(), (unsigned)x, (unsigned)y, (unsigned)w, (unsigned)h);
     else gsr_enviar(SoftGpu_Vram(), (unsigned)x, (unsigned)y, (unsigned)w, (unsigned)h);
-    for (by = y >> 5; by <= (y + h - 1) >> 5 && by < 16; by++)
-        for (bx = x >> 6; bx <= (x + w - 1) >> 6 && bx < 16; bx++)
-            if ((by << 5) >= y && ((by + 1) << 5) <= y + h && (bx << 6) >= x && ((bx + 1) << 6) <= x + w)
-                gs_newer[by * 16 + bx] = 0;
-    area_marcada = 0;
 }
 
 void GsGpu_Fill(int x, int y, int w, int h, uint32_t rgb)
@@ -457,18 +399,13 @@ void GsGpu_Move(int sx, int sy, int dx, int dy, int w, int h)
     /* A cópia local do GS (o kit divide onde a VRAM dá a volta): vale também para o que só o GS desenhou. */
     antes_do_kit();
     gsr_copiar((unsigned)sx, (unsigned)sy, (unsigned)dx, (unsigned)dy, (unsigned)w, (unsigned)h);
-    mark_drawn(dx & 1023, dy & 511, (dx & 1023) + w - 1, (dy & 511) + h - 1);
 }
 
 /* Whether the CPU side's copy of this rectangle is stale (the GS drew it). */
 int GsGpu_Stale(int x, int y, int w, int h)
 {
-    int bx, by;
-    if (!active) return 0;
-    for (by = (y & 511) >> 5; by <= ((y + h - 1) & 511) >> 5; by++)
-        for (bx = (x & 1023) >> 6; bx <= ((x + w - 1) & 1023) >> 6; bx++)
-            if (gs_newer[by * 16 + bx]) return 1;
-    return 0;
+    if (!active || w <= 0 || h <= 0) return 0;
+    return gsr_gs_mais_novo((unsigned)x & 1023u, (unsigned)y & 511u, (unsigned)w, (unsigned)h);
 }
 
 /* Tudo o que o kit tem para o GS (o envio adiado dos vídeos também), antes de mostrar ou ler a VRAM. */
@@ -516,9 +453,7 @@ static void screen_for(int key, int w, int h)
          * e escondia). Os mesmos números da gsKit (port do SMW): NTSC
          * começa na linha 26 do campo, 50 em linhas de quadro; o ajuste y
          * acima também dobra. */
-        int magh = 2560 / w;
-        uint64_t display = (uint64_t)(652 + x + 8 * pos_x) | ((uint64_t)(50 + 2 * (y + pos_y)) << 12) | ((uint64_t)(magh - 1) << 23) |
-                           ((uint64_t)1 << 27) | ((uint64_t)(magh * w - 1) << 32) | ((uint64_t)(2 * h - 1) << 44);
+        uint64_t display = pcrtc_display(0, 1, (unsigned)w, (unsigned)h, 0, x + 8 * pos_x, 2 * pos_y); /* kit/pcrtc.h */
         *GS_DISPLAY1 = display;
         *GS_DISPLAY2 = display;
     } else if (key == 1) {
@@ -528,9 +463,7 @@ static void screen_for(int key, int w, int h)
          * o PCSX2 mostrava). Altura na tela 2h, a partir da linha 35. A largura
          * é a da imagem ampliada (magh * w), não a do modo inteiro (1440):
          * senão o PCRTC lia pontos da VRAM além do quadro (lixo à direita). */
-        int magh = 1440 / w;
-        uint64_t display = (uint64_t)(232 + x + 4 * pos_x) | ((uint64_t)(35 + 2 * pos_y) << 12) | ((uint64_t)(magh - 1) << 23) |
-                           ((uint64_t)1 << 27) | ((uint64_t)(magh * w - 1) << 32) | ((uint64_t)(2 * h - 1) << 44);
+        uint64_t display = pcrtc_display(1, 0, (unsigned)w, (unsigned)h, 1, 4 * pos_x, 2 * pos_y); /* kit/pcrtc.h */
         *GS_DISPLAY1 = display;
         *GS_DISPLAY2 = display;
     }
@@ -933,8 +866,6 @@ void GsGpu_Init(void)
     if (!gsr_bancos_reservar()) printf("ps2: kit sem fatias para os bancos de textura\n");
     active = 1;
     if (wide_on && !gsr_largo(1)) wide_on = 0;
-    memset(gs_newer, 0, sizeof(gs_newer));
-    area_marcada = 0;
     printf("ps2: GS renderer on (kit)\n");
     if (getenv("PS2_GS_SELFTEST")) {
         static const uint32_t test[] = {

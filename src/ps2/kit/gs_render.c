@@ -29,7 +29,7 @@ enum {
     R_SCISSOR_2 = 0x41, R_ALPHA_2 = 0x43, R_DIMX = 0x44, R_DTHE = 0x45,
     R_COLCLAMP = 0x46, R_TEST_2 = 0x48, R_PABE = 0x49, R_FBA_2 = 0x4B,
     R_FRAME_2 = 0x4D, R_ZBUF_2 = 0x4F, R_BITBLTBUF = 0x50, R_TRXPOS = 0x51,
-    R_TRXREG = 0x52, R_TRXDIR = 0x53,
+    R_TRXREG = 0x52, R_TRXDIR = 0x53, R_FINISH = 0x61,
 };
 enum { PSM_CT16 = 0x02, PSM_T8 = 0x13, PSM_T4 = 0x14 };
 #define OFS 2048            /* coordenadas do PS1 podem ser negativas */
@@ -154,6 +154,27 @@ static void base(void)
     c_validos = 1;
 }
 
+/* 0.47.0: blocos de 64 x 32 da VRAM em que o GS desenhou depois da última cópia vinda da CPU (gsr_enviar).
+ * A sombra da CPU está velha neles (gsr_gs_mais_novo); gsr_ler traz o que o GS tem. */
+static PS2_QUENTE uint8_t gs_novo[16 * 16];
+static uint64_t gs_area_marcada = ~0ull;             /* SCISSOR da área já marcada */
+static void marcar_gs(unsigned x0, unsigned y0, unsigned x1, unsigned y1)
+{
+    unsigned bx, by;
+    if (x0 > x1 || y0 > y1) return;
+    for (by = (y0 & 511u) >> 5; by <= (y1 & 511u) >> 5; by++)
+        for (bx = (x0 & 1023u) >> 6; bx <= (x1 & 1023u) >> 6; bx++) gs_novo[by * 16u + bx] = 1;
+}
+static void desmarcar_gs(unsigned x, unsigned y, unsigned w, unsigned h)
+{
+    unsigned bx, by;
+    for (by = y >> 5; by <= (y + h - 1u) >> 5 && by < 16u; by++)
+        for (bx = x >> 6; bx <= (x + w - 1u) >> 6 && bx < 16u; bx++)
+            if ((by << 5) >= y && ((by + 1u) << 5) <= y + h && (bx << 6) >= x && ((bx + 1u) << 6) <= x + w)
+                gs_novo[by * 16u + bx] = 0;
+    gs_area_marcada = ~0ull;
+}
+
 static void reiniciar_extras(void);   /* 0.46.0: bancos e 16:9 largo (abaixo) */
 
 int gsr_init(uint32_t vram_bytes, uint32_t cache_bytes, unsigned slots)
@@ -164,6 +185,8 @@ int gsr_init(uint32_t vram_bytes, uint32_t cache_bytes, unsigned slots)
         dmaKit_wait(DMA_CHANNEL_GIF, 0);
     }
     reiniciar_extras();
+    memset(gs_novo, 0, sizeof(gs_novo));
+    gs_area_marcada = ~0ull;
     FlushCache(0);                      /* nada da fila pode estar no cache */
     vram_fbp = vram_bytes / 8192u;
     vram_tbp = vram_bytes / 256u;
@@ -414,6 +437,10 @@ static void estado_comum(const GsrEstado *e, int semi, int textura, int dither)
     if (y1 > 511u) y1 = 511u;
     sc = (uint64_t)x0 | ((uint64_t)x1 << 16) | ((uint64_t)y0 << 32) | ((uint64_t)y1 << 48);
     set_reg(R_SCISSOR_2, sc, &c_scissor);
+    if (sc != gs_area_marcada) {        /* 0.47.0: a área inteira vale como desenhada pelo GS */
+        marcar_gs(x0, y0, x1, y1);
+        gs_area_marcada = sc;
+    }
     /* alfa >= 1 passa (descarta texel transparente); máscara: DATE */
     test = 1u | (5u << 1) | (1u << 4) | (1u << 16) | (1u << 17);
     if (e->mascara & 2u) test |= 1u << 14;
@@ -1079,6 +1106,7 @@ void gsr_preencher(unsigned x, unsigned y, unsigned w, unsigned h, uint16_t cor)
     if (c_dthe > 0) { reservar(2); tag_ad(1); ad(R_DTHE, 1); }
     largo_espelhar(x, y, w, h, 1, rgba((int)r, (int)g, (int)b, 0));
     invalidar(x, y, w, h);
+    marcar_gs(x, y, x1, y1);
     chave_valida = 0;
 }
 
@@ -1133,6 +1161,7 @@ static void copiar_pedaco(unsigned sx, unsigned sy, unsigned dx, unsigned dy, un
     ad(R_TRXDIR, 2);
     largo_espelhar(dx, dy, w, h, 0, 0);
     invalidar(dx, dy, w, h);
+    marcar_gs(dx, dy, dx + w - 1u, dy + h - 1u);
 }
 
 void gsr_enviar(const uint16_t *sombra, unsigned x, unsigned y, unsigned w, unsigned h)
@@ -1168,6 +1197,7 @@ void gsr_enviar(const uint16_t *sombra, unsigned x, unsigned y, unsigned w, unsi
     }
     largo_espelhar(x, y, w, h, 0, 0);
     invalidar(x, y, w, h);
+    desmarcar_gs(x, y, w, h);
 }
 
 /* 0.37.0 (vídeo da abertura do Yu-Gi-Oh engasgando; o envio das faixas ao GS era 9% do tempo no PS2 real):
@@ -1209,6 +1239,64 @@ void gsr_enviar_adiado(const uint16_t *sombra, unsigned x, unsigned y, unsigned 
         if (y + h > adi_y1) adi_y1 = y + h;
     }
     invalidar(x, y, w, h);
+    desmarcar_gs(x, y, w, h);
+}
+
+/* ---------------- 0.47.0: leitura de volta (GS -> RAM), vinda do port do Yu-Gi-Oh ---------------- */
+int gsr_gs_mais_novo(unsigned x, unsigned y, unsigned w, unsigned h)
+{
+    unsigned bx, by;
+    if (!g_gsr_ativo || !w || !h) return 0;
+    for (by = (y & 511u) >> 5; by <= ((y + h - 1u) & 511u) >> 5; by++)
+        for (bx = (x & 1023u) >> 6; bx <= ((x + w - 1u) & 1023u) >> 6; bx++)
+            if (gs_novo[by * 16u + bx]) return 1;
+    return 0;
+}
+
+/* O GS manda a imagem pelo VIF1 virado ao contrário (BUSDIR), como no port do Yu-Gi-Oh desde a v0.1 (testado
+ * no PS2 real). Espera tudo o que está na fila (e o envio adiado) ir antes. */
+#define GSR_VIF1_STAT ((volatile uint32_t *)0x10003C00)
+#define GSR_D1_CHCR ((volatile uint32_t *)0x10009000)
+#define GSR_D1_MADR ((volatile uint32_t *)0x10009010)
+#define GSR_D1_QWC ((volatile uint32_t *)0x10009020)
+#define GSR_BUSDIR ((volatile uint64_t *)0x12001040)
+int gsr_ler(uint32_t bytes, unsigned fbw, unsigned x, unsigned y, unsigned w, unsigned h, uint16_t *saida)
+{
+    unsigned qwc = (w * h * 2u + 15u) / 16u, espera = 0;
+    int ok;
+    if (!g_gsr_ativo || !w || !h) return 0;
+    reservar(7);
+    tag_ad(5);
+    ad(R_BITBLTBUF, (uint64_t)(bytes / 256u) | ((uint64_t)fbw << 16) | ((uint64_t)PSM_CT16 << 24));
+    ad(R_TRXPOS, (uint64_t)x | ((uint64_t)y << 16));
+    ad(R_TRXREG, (uint64_t)w | ((uint64_t)h << 32));
+    ad(R_FINISH, 0);
+    ad(R_TRXDIR, 1);
+    gsr_flush();
+    dmaKit_wait(DMA_CHANNEL_GIF, 0);
+    FlushCache(0);
+    *GSR_VIF1_STAT = 1u << 23;            /* FDR: o VIF1 lê do GS */
+    *GSR_BUSDIR = 1;
+    *GSR_D1_QWC = qwc;
+    *GSR_D1_MADR = (uint32_t)(uintptr_t)saida & 0x0FFFFFFFu;
+    *GSR_D1_CHCR = 0x100;                 /* começa, para a memória */
+    while ((*GSR_D1_CHCR & 0x100) && ++espera < 50000000u) {}
+    ok = espera < 50000000u;
+    espera = 0;
+    while (((*GSR_VIF1_STAT >> 24) & 0x1Fu) && ++espera < 50000000u) {}
+    *GSR_VIF1_STAT = 0;
+    *GSR_BUSDIR = 0;
+    FlushCache(0);
+    reservar(3);
+    tag_ad(1);
+    ad(R_TRXDIR, 3);
+    if (!ok) printf("gs_render: leitura do GS %u,%u %ux%u travou\n", x, y, w, h);
+    return ok;
+}
+
+int gsr_ler_vram(unsigned x, unsigned y, unsigned w, unsigned h, uint16_t *saida)
+{
+    return gsr_ler(vram_fbp * 8192u, 16u, x, y, w, h, saida);
 }
 
 /* A sombra também é usada ao montar páginas do cache. */
