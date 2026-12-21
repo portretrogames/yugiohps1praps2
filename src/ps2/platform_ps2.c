@@ -197,6 +197,13 @@ static void iop_start_disc(void)
  * o port do Tekken 3 faz (kit/armazenamento.c). 22/11/2026. */
 static int keep_iop;
 
+/* O fileXio só existe no IOP quando o port carrega os módulos dele (USB).
+ * Do disco (ISO no OPL, CD) e do host: da bancada ele não está lá, e uma
+ * chamada fileXio* fica presa para sempre no fileXioInit esperando o
+ * servidor (o CARREGAR do título travava assim, 21/12/2026). */
+static int filexio_ok;
+int Ps2_FileXioPronto(void) { return filexio_ok; }
+
 static void iop_start(void)
 {
     SifInitRpc(0);
@@ -217,7 +224,7 @@ static void iop_start(void)
     if (keep_iop) {
         /* host: pelo IOMAN do IOP que já está aí (newlib no fio). */
     } else if (!load_buffer("iomanX", irx_iomanx, irx_iomanx_end) && !load_buffer("fileXio", irx_filexio, irx_filexio_end))
-        fileXioInit();
+        filexio_ok = fileXioInit() >= 0;
     if (keep_iop) {
         /* sem USB nem CD: o jogo vem do host: */
     } else if (disc_mode) {
