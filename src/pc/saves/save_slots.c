@@ -114,9 +114,20 @@ static long read_file(int slot, unsigned char image[SAVE_SLOT_FILE_SIZE], long l
         {
             extern int fileXioOpen(const char *, int, ...);
             extern int fileXioClose(int);
-            int fd = fileXioOpen(path, 1 /* O_RDONLY */);
-            if (fd >= 0) fileXioClose(fd);
-            else if (fd == -2 /* ENOENT */ || fd == -19 /* ENODEV */) return -1;
+            extern int fioOpen(const char *, int);
+            extern int fioClose(int);
+            extern int Ps2_FileXioPronto(void);
+            if (Ps2_FileXioPronto()) {
+                int fd = fileXioOpen(path, 1 /* O_RDONLY */);
+                if (fd >= 0) fileXioClose(fd);
+                else if (fd == -2 /* ENOENT */ || fd == -19 /* ENODEV */) return -1;
+            } else {
+                /* Sem fileXio (disco ou host:): o fio da BIOS, por onde o
+                 * newlib já passa. fileXioOpen aqui travaria o jogo. */
+                int fd = fioOpen(path, 1 /* O_RDONLY */);
+                if (fd < 0) return -1;
+                fioClose(fd);
+            }
         }
         if (stat(path, &info) != 0) return -1;
         printf("ps2: save slot %s: fopen failed (errno %d) but stat finds it\n", path, errno);
