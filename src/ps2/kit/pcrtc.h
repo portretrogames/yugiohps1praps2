@@ -36,8 +36,11 @@ static inline uint64_t pcrtc_display(int p480, int entrelacado, unsigned w, unsi
             dy = 26u - sobe;
         }
     }
-    dx = (uint64_t)((int)dx + dx_vck);
-    dy = (uint64_t)((int)dy + dy_linhas);
+    {   /* a posição não pode levar o começo para antes de 0 nem passar dos 12/11 bits do campo */
+        int x = (int)dx + dx_vck, y = (int)dy + dy_linhas;
+        dx = (uint64_t)(x < 0 ? 0 : x > 4095 ? 4095 : x);
+        dy = (uint64_t)(y < 0 ? 0 : y > 2047 ? 2047 : y);
+    }
     return dx | (dy << 12) | ((magh - 1u) << 23) | (magv << 27) | ((magh * w - 1u) << 32) | ((dh - 1u) << 44);
 }
 

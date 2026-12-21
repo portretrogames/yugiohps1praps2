@@ -161,9 +161,11 @@ static uint64_t gs_area_marcada = ~0ull;             /* SCISSOR da área já mar
 static void marcar_gs(unsigned x0, unsigned y0, unsigned x1, unsigned y1)
 {
     unsigned bx, by;
+    if (x1 > 1023u) x1 = 1023u;         /* quem chama não dá a volta; até a borda */
+    if (y1 > 511u) y1 = 511u;
     if (x0 > x1 || y0 > y1) return;
-    for (by = (y0 & 511u) >> 5; by <= (y1 & 511u) >> 5; by++)
-        for (bx = (x0 & 1023u) >> 6; bx <= (x1 & 1023u) >> 6; bx++) gs_novo[by * 16u + bx] = 1;
+    for (by = y0 >> 5; by <= y1 >> 5; by++)
+        for (bx = x0 >> 6; bx <= x1 >> 6; bx++) gs_novo[by * 16u + bx] = 1;
 }
 static void desmarcar_gs(unsigned x, unsigned y, unsigned w, unsigned h)
 {
@@ -1246,9 +1248,13 @@ void gsr_enviar_adiado(const uint16_t *sombra, unsigned x, unsigned y, unsigned 
 int gsr_gs_mais_novo(unsigned x, unsigned y, unsigned w, unsigned h)
 {
     unsigned bx, by;
+    unsigned x1, y1;
     if (!g_gsr_ativo || !w || !h) return 0;
-    for (by = (y & 511u) >> 5; by <= ((y + h - 1u) & 511u) >> 5; by++)
-        for (bx = (x & 1023u) >> 6; bx <= ((x + w - 1u) & 1023u) >> 6; bx++)
+    x &= 1023u; y &= 511u;
+    x1 = x + w - 1u > 1023u ? 1023u : x + w - 1u;   /* sem dar a volta: até a borda */
+    y1 = y + h - 1u > 511u ? 511u : y + h - 1u;
+    for (by = y >> 5; by <= y1 >> 5; by++)
+        for (bx = x >> 6; bx <= x1 >> 6; bx++)
             if (gs_novo[by * 16u + bx]) return 1;
     return 0;
 }

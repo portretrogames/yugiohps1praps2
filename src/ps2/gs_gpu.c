@@ -159,7 +159,11 @@ static void download_from(int bp, int fbw, int x, int y, int w, int h, uint16_t 
     if (used > 1) flush();
     gsr_ler((uint32_t)bp * 256u, (unsigned)fbw, (unsigned)x, (unsigned)y, (unsigned)w, (unsigned)h, out);
 }
-static void download(int x, int y, int w, int h, uint16_t *out) { gsr_ler_vram((unsigned)x, (unsigned)y, (unsigned)w, (unsigned)h, out); }
+static void download(int x, int y, int w, int h, uint16_t *out)
+{
+    if (used > 1) flush(); /* a fila daqui vai antes, como na leitura antiga */
+    gsr_ler_vram((unsigned)x, (unsigned)y, (unsigned)w, (unsigned)h, out);
+}
 
 /* ---- the PS1 GPU's state, in the kit's words (GsrEstado) ---- */
 static struct {
