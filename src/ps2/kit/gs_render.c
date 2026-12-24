@@ -13,6 +13,7 @@
 #define PS2_QUENTE
 #endif
 #include "gs_render.h"
+#include "cache_paginas.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -97,15 +98,13 @@ static void ad(uint32_t reg, uint64_t valor)
 /* ---------------- memória do GS ---------------- */
 static PS2_QUENTE uint32_t vram_fbp, vram_tbp;     /* buffer da VRAM do PS1 */
 
-typedef struct {
-    uint32_t tbp;
-    int tx, ty, prof;           /* prof: 0 = 4 bits, 1 = 8 bits; -1 = livre */
-    uint64_t versao;            /* versao_pagina: 2 colunas em 64 bits */
-    uint32_t uso;
-    int banco;                  /* 0.45.0: 0 = VRAM do PS1; > 0 = banco de textura do port (gsr_banco) */
-} Fatia;
+/* Cache de páginas de 4/8 bits (cache_paginas.h, 0.51.0): cada fatia de 64 KB são duas meias. */
 #define MAX_FATIAS 40
-static PS2_QUENTE Fatia fatias[MAX_FATIAS];
+static PS2_QUENTE MeiaFatia meias[MAX_FATIAS * 2];
+static uint8_t meia_onde[64];                      /* última meia de cada página da VRAM */
+static uint32_t cache_tbp;                         /* começo do cache no GS (blocos de 256 bytes) */
+#define MEIA_TBP(i) (cache_tbp + (uint32_t)(i) * (32768u / 256u))
+#define FATIA_TBP(i) MEIA_TBP((i) * 2u)
 static PS2_QUENTE unsigned n_fatias;
 static PS2_QUENTE uint32_t relogio_uso;
 static PS2_QUENTE uint32_t versao_col[16][2];      /* colunas de 64 px x metades de 256 linhas */
@@ -181,7 +180,6 @@ static void reiniciar_extras(void);   /* 0.46.0: bancos e 16:9 largo (abaixo) */
 
 int gsr_init(uint32_t vram_bytes, uint32_t cache_bytes, unsigned slots)
 {
-    unsigned i;
     if (g_gsr_ativo) {                  /* 0.46.0: de novo (o Yu-Gi-Oh refaz o GS depois da abertura) */
         gsr_flush();
         dmaKit_wait(DMA_CHANNEL_GIF, 0);
@@ -193,10 +191,7 @@ int gsr_init(uint32_t vram_bytes, uint32_t cache_bytes, unsigned slots)
     vram_fbp = vram_bytes / 8192u;
     vram_tbp = vram_bytes / 256u;
     if (slots > MAX_FATIAS) slots = MAX_FATIAS;
-    for (i = 0; i < slots; i++) {
-        fatias[i].tbp = (cache_bytes + i * 65536u) / 256u;
-        fatias[i].prof = -1;
-    }
+    cache_tbp = cache_bytes / 256u;
     n_fatias = slots;
     base();
     /* V49: a memória do GS no console vem com o que o OPL/navegador deixou lá
@@ -322,8 +317,8 @@ int gsr_bancos_reservar(void)
     if (banco_mem) return 1;
     if (n_fatias < 3u + 8u) return 0;
     n_fatias -= 3u;
-    banco_tbp15 = fatias[n_fatias].tbp;          /* 2 fatias: 256 x 256 CT16 = 128 KB */
-    banco_cbp = fatias[n_fatias + 2u].tbp;       /* 1 fatia: a CLUT (uma linha de 256) */
+    banco_tbp15 = FATIA_TBP(n_fatias);          /* 2 fatias: 256 x 256 CT16 = 128 KB */
+    banco_cbp = FATIA_TBP(n_fatias + 2u);       /* 1 fatia: a CLUT (uma linha de 256) */
     banco_mem = 1;
     return 1;
 }
@@ -362,31 +357,24 @@ static void banco_enviar(uint32_t dbp, uint32_t dbw, unsigned sx, unsigned sy, u
         upload_imagem(dbp, dbw, PSM_CT16, dx, dy, w, h, &banco_px[sy * 1024u + sx], 2048u, w * 2u);
 }
 
-static PS2_QUENTE Fatia *ultima_fatia;
-static Fatia *pagina_indices(int tx, int ty, int prof)
+static PS2_QUENTE MeiaFatia *ultima_fatia;
+/* Garante a página de índices no cache e devolve onde ela está (TBP). */
+static uint32_t pagina_indices(int tx, int ty, int prof)
 {
-    unsigned i, melhor = 0;
-    int banco = banco_px ? banco_id : 0;
+    int banco = banco_px ? banco_id : 0, achou;
     uint64_t v = banco ? ((1ull << 63) | (uint64_t)banco_ger) : versao_pagina(tx, ty, prof);
     const uint16_t *fonte = banco ? banco_px : sombra_vram;
-    Fatia *f = ultima_fatia;
-    if (f && f->prof == prof && f->tx == tx && f->ty == ty && f->versao == v && f->banco == banco) return f;
-    for (i = 0; i < n_fatias; i++) {
-        f = &fatias[i];
-        if (f->prof == prof && f->tx == tx && f->ty == ty && f->banco == banco) {
-            if (f->versao == v) { f->uso = ++relogio_uso; ultima_fatia = f; return f; }
-            melhor = i;
-            goto enviar;
-        }
-    }
-    for (i = 1; i < n_fatias; i++)
-        if (fatias[i].prof < 0 || fatias[i].uso < fatias[melhor].uso) {
-            melhor = i;
-            if (fatias[i].prof < 0) break;
-        }
-enviar:
-    f = &fatias[melhor];
-    f->tx = tx; f->ty = ty; f->prof = prof; f->versao = v; f->uso = ++relogio_uso; f->banco = banco;
+    uint32_t chave = cp_chave(tx, ty, prof, banco), tbp;
+    MeiaFatia *f = ultima_fatia;
+    if (f && f->chave == chave && f->versao == v) return MEIA_TBP(f - meias);
+    achou = cp_procurar(meias, n_fatias * 2u, meia_onde, chave);
+    if (achou < 0) f = &meias[cp_reservar(meias, n_fatias * 2u, meia_onde, chave)];
+    else f = &meias[achou];
+    f->uso = ++relogio_uso;
+    ultima_fatia = f;
+    tbp = MEIA_TBP(f - meias);
+    if (achou >= 0 && f->versao == v) return tbp;
+    f->versao = v;
     if (!banco) {   /* 256 linhas a partir de ty; 4 bits = 1 coluna de 64 px, 8 bits = 2 */
         unsigned c, l = (unsigned)ty / 256u, nc = prof ? 2u : 1u, k;
         if ((unsigned)tx & 63u) nc++;           /* (páginas do PS1 são múltiplas de 64) */
@@ -400,6 +388,13 @@ enviar:
         /* linhas de 128 (4 bits) ou 256 bytes (8 bits) tiradas da sombra */
         static uint16_t tmp[256 * 128] __attribute__((aligned(16)));
         unsigned largura = prof ? 128u : 64u, y;
+        if ((unsigned)tx + largura <= 1024u && (unsigned)ty + 256u <= 512u) {
+            /* 0.50.0: a página está inteira na sombra: vai direto para a fila, sem passar pelo tmp (as linhas têm
+             * 128 ou 256 bytes, múltiplos de 16). No Crash 2 a cópia do meio gastava 6,5% do tempo do EE. */
+            upload_imagem(tbp, 4, prof ? PSM_T8 : PSM_T4, 0, 0, 256, 256,
+                          &fonte[(unsigned)ty * 1024u + (unsigned)tx], 2048u, largura * 2u);
+            goto enviada;
+        }
         for (y = 0; y < 256u; y++) {
             const uint16_t *lin = &fonte[(((unsigned)ty + y) & 511u) * 1024u];
             if ((unsigned)tx + largura <= 1024u)
@@ -410,13 +405,13 @@ enviar:
                 memcpy(&tmp[y * largura + a], lin, (largura - a) * 2u);
             }
         }
-        upload_imagem(f->tbp, 4, prof ? PSM_T8 : PSM_T4, 0, 0, 256, 256,
+        upload_imagem(tbp, 4, prof ? PSM_T8 : PSM_T4, 0, 0, 256, 256,
                       tmp, largura * 2u, largura * 2u);
     }
+enviada:
     textura_versao++;
     textura_suja = 1;
-    ultima_fatia = f;
-    return f;
+    return tbp;
 }
 
 /* ---------------- estado de desenho ---------------- */
@@ -491,7 +486,7 @@ static void estado_textura(const GsrEstado *e, unsigned op, uint32_t clut, int *
         *du = 0; *dv = 0;
     } else if (banco_px) {
         /* 0.45.0: 4/8 bits de um banco: índices no cache, CLUT do banco na linha reservada */
-        Fatia *f = pagina_indices(tx, ty, (int)prof);
+        uint32_t tbp = pagina_indices(tx, ty, (int)prof);
         unsigned um = e->janela & 31u, vm = (e->janela >> 5) & 31u;
         unsigned uf = (e->janela >> 10) & 31u, vf = (e->janela >> 15) & 31u;
         unsigned n = prof ? 256u : 16u;
@@ -502,7 +497,7 @@ static void estado_textura(const GsrEstado *e, unsigned op, uint32_t clut, int *
             c_tex0 = ~0ull;
         }
         set_reg(R_TEXCLUT, 4u, &c_texclut);              /* CBW 4 (256), COU 0, COV 0 */
-        tex0 = (uint64_t)f->tbp | (4ull << 14) | ((uint64_t)(prof ? PSM_T8 : PSM_T4) << 20) |
+        tex0 = (uint64_t)tbp | (4ull << 14) | ((uint64_t)(prof ? PSM_T8 : PSM_T4) << 20) |
                (8ull << 26) | (8ull << 30) | (1ull << 34) | (tfx << 35) |
                ((uint64_t)banco_cbp << 37) | ((uint64_t)PSM_CT16 << 51) | (1ull << 55) |
                (1ull << 61);                               /* CSM2, carrega a CLUT */
@@ -517,13 +512,13 @@ static void estado_textura(const GsrEstado *e, unsigned op, uint32_t clut, int *
                 ((uint64_t)ty << 24) | ((uint64_t)(ty + 255) << 34);
         *du = tx; *dv = ty;
     } else {
-        Fatia *f = pagina_indices(tx, ty, (int)prof);
+        uint32_t tbp = pagina_indices(tx, ty, (int)prof);
         unsigned um = e->janela & 31u, vm = (e->janela >> 5) & 31u;
         unsigned uf = (e->janela >> 10) & 31u, vf = (e->janela >> 15) & 31u;
         uint64_t texclut = 16u | ((uint64_t)(clut & 63u) << 6) | ((uint64_t)((clut >> 6) & 511u) << 12);
         if (texclut != c_texclut) c_tex0 = ~0ull;     /* nova CLUT: recarregar */
         set_reg(R_TEXCLUT, texclut, &c_texclut);
-        tex0 = (uint64_t)f->tbp | (4ull << 14) | ((uint64_t)(prof ? PSM_T8 : PSM_T4) << 20) |
+        tex0 = (uint64_t)tbp | (4ull << 14) | ((uint64_t)(prof ? PSM_T8 : PSM_T4) << 20) |
                (8ull << 26) | (8ull << 30) | (1ull << 34) | (tfx << 35) |
                ((uint64_t)vram_tbp << 37) | ((uint64_t)PSM_CT16 << 51) | (1ull << 55) |
                (1ull << 61);                               /* CSM2, carrega a CLUT */
@@ -818,15 +813,15 @@ int gsr_largo(int ligado)
         }
         n_fatias -= precisa;
         largo_cedidas = precisa;
-        largo_pool_fbp = fatias[n_fatias].tbp * 256u / 8192u;
+        largo_pool_fbp = FATIA_TBP(n_fatias) * 256u / 8192u;
         largo_pool_pag = precisa * 8u;
         largo_tam = 0;
         for (i = 0; i < LARGO_ALVOS; i++) alvos[i].usado = 0;
-        for (i = n_fatias; i < n_fatias + precisa; i++) { fatias[i].prof = -1; fatias[i].uso = 0; }
+        cp_limpar(meias, n_fatias * 2u, (n_fatias + precisa) * 2u);
         largo_on = 1;
-        printf("gs_render: 16:9 largo ligado (%u fatias do cache, %u páginas)\n", precisa, largo_pool_pag);
+        printf("gs_render: 16:9 largo ligado (%u fatias do cache, %u páginas)\n", precisa, (unsigned)largo_pool_pag);
     } else {
-        for (i = n_fatias; i < n_fatias + largo_cedidas; i++) { fatias[i].prof = -1; fatias[i].uso = 0; }
+        cp_limpar(meias, n_fatias * 2u, (n_fatias + largo_cedidas) * 2u);
         n_fatias += largo_cedidas;
         largo_cedidas = 0;
         largo_on = 0;
@@ -869,12 +864,11 @@ int gsr_largo_imagem(unsigned x, unsigned y, unsigned w, unsigned h, uint32_t *f
 /* 0.46.0: gsr_init de novo começa sem bancos e sem o largo (as fatias voltam todas para o cache). */
 static void reiniciar_extras(void)
 {
-    unsigned i;
     banco_mem = 0; banco_px = NULL; banco_id = 0; banco_ger = 0;
     b15_id = -1; bclut_id = -1;
     largo_on = 0; largo_cedidas = 0; largo_tam = 0;
     memset(alvos, 0, sizeof(alvos));
-    for (i = 0; i < MAX_FATIAS; i++) { fatias[i].prof = -1; fatias[i].uso = 0; fatias[i].banco = 0; }
+    cp_limpar(meias, 0, MAX_FATIAS * 2u);
     ultima_fatia = NULL;
     chave_valida = 0;
     c_validos = 0;
@@ -1514,8 +1508,7 @@ void gsr_autoteste(void)
          * cache) e blocos_textura ficava com quase todos os bits ligados
          * desde a V29: toda limpeza de tela voltava a escrever ~350 KB na
          * sombra em RAM (a economia da V19 2.1 estava anulada). */
-        unsigned i;
-        for (i = 0; i < n_fatias; i++) { fatias[i].prof = -1; fatias[i].uso = 0; }
+        cp_limpar(meias, 0, n_fatias * 2u);
         ultima_fatia = NULL;
         relogio_uso = 0;
         blocos_textura = 0;
