@@ -55,6 +55,11 @@ enum {
 #define CACHE_FATIAS 38
 #define COMPOSE_PAGE 472 /* 2 x 320x240 CT16 (FBW 5, 20 pages each): the shown buffer with the port's menus over it */
 static int compose_page = COMPOSE_PAGE;
+/* O segundo buffer do vídeo de 24 bits (320x256 CT24, FBW 5 = 40 páginas): as páginas da composição,
+ * que ninguém usa enquanto um vídeo de 24 bits passa (GsGpu_Show volta logo). Com um buffer só, a imagem
+ * nova ia para a página que a TV estava mostrando: metade da tela trocava num VBlank e o resto no
+ * seguinte (rasgo em quase todo quadro da abertura, captura de 60 Hz do PS2 real, 24/12/2026). */
+#define FBP_24_B COMPOSE_PAGE
 #define OFFSET 1024      /* XYOFFSET (context 1): coordinates are window + 1024 */
 #define WIDE_FBW 7       /* a imagem larga de 320 (428 de largura) */
 #define WIDE_SHOW 426    /* 2560 / 6: o que o PCRTC mostra com MAGH 5 */
@@ -64,6 +69,23 @@ static int compose_page = COMPOSE_PAGE;
 #define GS_DISPLAY2 ((volatile uint64_t *)0x120000A0)
 #define GS_DISPFB2 ((volatile uint64_t *)0x12000090)
 #define GS_CSR ((volatile uint64_t *)0x12001000)
+
+/* A troca de buffer do vídeo no começo do VBlank (o PCRTC lê o DISPFB a qualquer hora: trocado no
+ * meio da varredura, rasga). display() com na_vblank só arma; a interrupção aplica. */
+static volatile uint64_t dispfb_pendente;
+static volatile int dispfb_armado;
+static int na_vblank;
+static int on_vblank_dispfb(int cause)
+{
+    (void)cause;
+    if (dispfb_armado) {
+        *GS_DISPFB1 = dispfb_pendente;
+        *GS_DISPFB2 = dispfb_pendente;
+        dispfb_armado = 0;
+    }
+    ExitHandler();
+    return 0;
+}
 
 static int active;
 /* Melhorias visuais do port (GsGpu_SetVisual): sempre 0 (como no PS1) desde
@@ -483,6 +505,7 @@ static void display(int fbp, int fbw, int psm, int x, int y, int w, int h, int i
      * as outras, no modo escolhido nos AJUSTES. */
     int key = interlace ? 99 : video_mode;
     uint64_t dispfb = (uint64_t)fbp | ((uint64_t)fbw << 9) | ((uint64_t)psm << 15) | ((uint64_t)x << 32) | ((uint64_t)y << 43);
+    int mudou = h != mode_h || key != mode_key || w != mode_w || pos_mudou;
     shown_fbp = fbp, shown_fbw = fbw, shown_psm = psm, shown_dx = x, shown_dy = y, shown_dw = w, shown_dh = h;
     if (h != mode_h || key != mode_key) {
         if (key == 99) graph_set_mode(GRAPH_MODE_INTERLACED, GRAPH_MODE_NTSC, GRAPH_MODE_FRAME, GRAPH_DISABLE);
@@ -500,8 +523,16 @@ static void display(int fbp, int fbw, int psm, int x, int y, int w, int h, int i
         screen_for(key, w, h);
         mode_w = w;
     }
-    *GS_DISPFB1 = dispfb;
-    *GS_DISPFB2 = dispfb;
+    if (na_vblank && !mudou) {
+        dispfb_pendente = dispfb;
+        dispfb_armado = 1;
+    } else {
+        int e = DIntr();
+        dispfb_armado = 0;
+        *GS_DISPFB1 = dispfb;
+        *GS_DISPFB2 = dispfb;
+        if (e) EIntr();
+    }
 }
 
 /* The port's own menus (the save slots, the deck slots, a question):
@@ -634,6 +665,12 @@ void GsGpu_Show(int x, int y, int w, int h, int rgb24)
     shown_24_now = rgb24;
     if (rgb24) return;
     flush_pending();
+    if (shown_psm == PSM_CT24 && shown_fbp == FBP_24_B) {
+        /* O vídeo terminou nas páginas da composição: a TV vai para o outro buffer (o quadro anterior)
+         * antes de a composição escrever nelas. */
+        wait_idle();
+        display(FBP_24, 5, PSM_CT24, 0, 0, shown_dw, shown_dh, 0);
+    }
     x &= 1023;
     y &= 511;
     if (REDUZIDA && h <= 256) {
@@ -700,11 +737,22 @@ void GsGpu_Present(const uint16_t *vram, int x, int y, int w, int h, int rgb24)
         uint8_t *out = (uint8_t *)picture24;
         for (row = 0; row < ch; row++)
             memcpy(out + row * 960, (const uint8_t *)(vram + ((y + row) & 511) * 1024 + x), (size_t)cw * 3);
-        upload(FBP_24 * 32, 5, PSM_CT24, 0, 0, 320, ch, picture24, (unsigned)(960 * ch));
+        /* Dois buffers, trocados no VBlank (o tamanho reduzido já desenha noutro buffer; as raras
+         * imagens de 480 linhas trocam de modo e ficam num só). */
+        int dois = h <= 256 && !REDUZIDA, page = FBP_24;
+        if (dois) {
+            while (dispfb_armado) {} /* a troca anterior ainda não foi aplicada (dois quadros num VBlank) */
+            page = shown_psm == PSM_CT24 && shown_fbp == FBP_24 ? FBP_24_B : FBP_24;
+        }
+        upload(page * 32, 5, PSM_CT24, 0, 0, 320, ch, picture24, (unsigned)(960 * ch));
         overlay_lost = 1;
         flush();
         if (REDUZIDA && h <= 256) mostra_reduzida(FBP_24, 5, PSM_CT24, 0, 0, cw, ch);
-        else display(FBP_24, 5, PSM_CT24, 0, 0, cw, ch, h > 256);
+        else {
+            if (dois) wait_idle(), na_vblank = 1;
+            display(page, 5, PSM_CT24, 0, 0, cw, ch, h > 256);
+            na_vblank = 0;
+        }
     } else {
         GsGpu_Show(x, y, w, h, 0); /* with the port's menus, redrawn at each VBlank */
     }
@@ -869,6 +917,13 @@ void GsGpu_Init(void)
     gsr_definir_sombra(SoftGpu_Vram());
     if (!gsr_bancos_reservar()) printf("ps2: kit sem fatias para os bancos de textura\n");
     active = 1;
+    {
+        static int vblank_dispfb = -1;
+        if (vblank_dispfb < 0) {
+            vblank_dispfb = AddIntcHandler(INTC_VBLANK_S, on_vblank_dispfb, 0);
+            EnableIntc(INTC_VBLANK_S);
+        }
+    }
     if (wide_on && !gsr_largo(1)) wide_on = 0;
     printf("ps2: GS renderer on (kit)\n");
     if (getenv("PS2_GS_SELFTEST")) {
