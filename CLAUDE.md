@@ -139,7 +139,8 @@ criar quando um subsistema (vídeo STR, save, ajustes, relocação) gerar a segu
 - **Bancada (PS2 real, PS2LINK):** `../INSTRUÇÕES IA/ferramentas-de-teste/bancada_yfm.sh
   <pasta_do_codigo> <saida> "passos"`. Antes de rodar, confira se há trava de bancada em
   uso (`/tmp/ps2_bancada.lock`, se existir); ao terminar, `ps2ctl off`. Falha de CPU:
-  `mips64r5900el-ps2-elf-addr2line -f -e tmp/ps2/YFM_PS2.ELF <pc>` (só vale para o mesmo build).
+  `mips64r5900el-ps2-elf-addr2line -f -e tmp/elf-completo/YFM_PS2_<versão>_<sha8>.ELF <pc>`
+  (`sha8` = 8 primeiros dígitos do `sha256sum` do ELF que travou; o de `release/` não tem símbolos).
 - **Revisão:** `~/PROJETOS/revisar.sh HEAD~1` → `revisoes/<data>-completa.md`.
 
 ## Ciclo de cada tarefa

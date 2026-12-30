@@ -246,8 +246,9 @@ Mapa da memória do GS (páginas de 8 KB): 0–127 VRAM do PS1, 128–167 vídeo
   a um travamento); depois dos primeiros 120 quadros ele passa a ser gravado em blocos de 16 KB, sem
   tocar no pendrive a cada segundo (isso engasgava os vídeos).
 - Tela de erro: `Exception N at <pc> (address <endereço>, ra ...)`. Para achar a função:
-  `mips64r5900el-ps2-elf-addr2line -f -e tmp/ps2/YFM_PS2.ELF <pc>`. O endereço só vale para o
-  mesmo build.
+  `mips64r5900el-ps2-elf-addr2line -f -e tmp/elf-completo/YFM_PS2_<versão>_<sha8>.ELF <pc>`. O ELF
+  de `release/` vai sem símbolos nem depuração (`build.sh`); o completo fica nessa pasta, fora do
+  git, com os 8 primeiros dígitos do sha256 do ELF entregue no nome. O endereço só vale para o mesmo build.
 - No PCSX2 com o ELF iniciado de `host:`: entrada por arquivo (`input.txt`, `cmd.txt`), dumps de
   VRAM/RAM e amostrador de desempenho (`platform_ps2.c`).
 
