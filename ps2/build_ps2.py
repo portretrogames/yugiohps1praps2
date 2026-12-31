@@ -261,7 +261,9 @@ def main():
     os.makedirs(build + "/obj", exist_ok=True)
     build_src = mirror_sources(build)
     HEADERS_TIME = max(os.path.getmtime(p) for p in [__file__] + glob.glob(build + "/src/**/*.h", recursive=True)
-                       + glob.glob(build + "/src/**/*.inc", recursive=True))
+                       + glob.glob(build + "/src/**/*.inc", recursive=True)
+                       # src/ps2/kit/*.c entra por #include (kit_gs_render.c): sem isto o kit novo não recompilava
+                       + glob.glob(build + "/src/ps2/kit/*.c"))
     obj = lambda source: f"{build}/obj/{source.replace('/', '_')}.o"
 
     inventory = game_sources()

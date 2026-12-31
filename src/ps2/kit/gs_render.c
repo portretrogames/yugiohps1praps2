@@ -506,11 +506,18 @@ static void estado_textura(const GsrEstado *e, unsigned op, uint32_t clut, int *
                 ((uint64_t)((~(vm << 3)) & 0xFFu) << 24) | ((uint64_t)((vf & vm) << 3) << 34);
         *du = 0; *dv = 0;
     } else if (prof >= 2u) {
-        tex0 = (uint64_t)vram_tbp | (16ull << 14) | ((uint64_t)PSM_CT16 << 20) |
-               (10ull << 26) | (9ull << 30) | (1ull << 34) | (tfx << 35);
-        clamp = 2u | (2u << 2) | ((uint64_t)tx << 4) | ((uint64_t)(tx + 255 > 1023 ? 1023 : tx + 255) << 14) |
-                ((uint64_t)ty << 24) | ((uint64_t)(ty + 255) << 34);
-        *du = tx; *dv = ty;
+        /* 0.60.0: a textura começa na página (UV de 0 a 255), como nas de 4/8 bits: dá a volta na página e respeita
+         * a janela (E2). Antes o UV levava a posição na VRAM: em U + largura >= 1024 passava dos 14 bits do registrador
+         * e o desenho inteiro virava faixas (ps1-tests, gpu/texture-overflow). Falta: página 13 a 15 lida além da
+         * coluna 1023 continua 64 linhas abaixo; no PS1 volta para a coluna 0 da mesma linha. */
+        unsigned um = e->janela & 31u, vm = (e->janela >> 5) & 31u;
+        unsigned uf = (e->janela >> 10) & 31u, vf = (e->janela >> 15) & 31u;
+        tex0 = (uint64_t)(vram_tbp + 32u * ((unsigned)tx / 64u + 16u * ((unsigned)ty / 64u))) | (16ull << 14) |
+               ((uint64_t)PSM_CT16 << 20) | (8ull << 26) | (8ull << 30) | (1ull << 34) | (tfx << 35);
+        clamp = 3u | (3u << 2) |
+                ((uint64_t)((~(um << 3)) & 0xFFu) << 4) | ((uint64_t)((uf & um) << 3) << 14) |
+                ((uint64_t)((~(vm << 3)) & 0xFFu) << 24) | ((uint64_t)((vf & vm) << 3) << 34);
+        *du = 0; *dv = 0;
     } else {
         uint32_t tbp = pagina_indices(tx, ty, (int)prof);
         unsigned um = e->janela & 31u, vm = (e->janela >> 5) & 31u;
@@ -566,27 +573,12 @@ static inline uint64_t xyz_vert(int x, int y)
 #endif
 static uint64_t uv(int u, int v)  { return (uint64_t)((u << 4) & 0x3FFF) | ((uint64_t)((v << 4) & 0x3FFF) << 16); }
 #define MEIO_TEXEL (8ull | (8ull << 16))   /* +0,5 texel em U e V (somado a um uv() inteiro) */
-/* Meio texel (+8 em 1/16) em U e/ou V para quadriláteros "de sprite": retângulo
- * alinhado aos eixos com a textura 1:1 em cada eixo (o SOTN desenha todos os
- * personagens e inimigos assim, com POLY_GT4, inclusive espelhados com o UV
- * decrescente). No GS de verdade o UV interpolado em cima de um inteiro
- * arredonda PARA BAIXO, menos na 1ª linha/coluna (port do Tekken, V50/P21;
- * o PCSX2 arredonda para cima e não mostra): no quadro espelhado na vertical
- * a última linha lia a linha de fora do pedaço e o Drácula saía com faixas
- * pretas horizontais (console, 21/11/2026). No centro do texel o GS e o PS1
- * escolhem o mesmo texel. Polígono escalado/girado fica como está (o PS1
- * trunca o UV; o meio texel mudaria a amostragem). Vértices na ordem do
- * PS1: 0 = canto, 1 = vizinho em X, 2 = vizinho em Y, 3 = oposto.
- * 0.39.0: vale para todos os ports (antes só no SOTN). */
-static inline uint64_t meio_texel_quad(const int *x, const int *y, const int *u, const int *v)
-{
-    uint64_t m = 0;
-    int dx = x[1] - x[0], dy = y[2] - y[0], du = u[1] - u[0], dv = v[2] - v[0];
-    if (x[2] != x[0] || x[3] != x[1] || y[1] != y[0] || y[3] != y[2]) return 0;
-    if (u[2] == u[0] && u[3] == u[1] && (du == dx || du == -dx)) m |= 8u;
-    if (v[1] == v[0] && v[3] == v[2] && (dv == dy || dv == -dy)) m |= 8ull << 16;
-    return m;
-}
+/* 0.60.0: vale para todo desenho com textura, polígono também. O PS1 soma meio texel ao U/V antes de cortar a fração:
+ * na foto da VRAM de um console (ps1-tests, gpu/uv-interpolation) um quadrilátero de 8 pontos com U de 0 a 1 troca
+ * de texel no ponto 4, não no 8. Sem isto a textura do 3D saía até 1 texel fora do lugar (no Tekken 3, 1 ponto em
+ * cada 5 da tela com a cor errada). Conferir: ps1/testes/replay/replay_gpu.sh ps1.
+ * Antes (0.39.0) só o quadrilátero alinhado aos eixos com a textura 1:1 levava o meio texel: sem ele o GS de verdade
+ * arredonda para baixo em cima do inteiro e os sprites espelhados do SOTN saíam com faixas (console, 21/11/2026). */
 static uint64_t rgba(int r, int g, int b, int a)
 {
     return (uint64_t)((uint32_t)(r & 0xFFu) | (uint32_t)(g & 0xFFu) << 8 | (uint32_t)(b & 0xFFu) << 16 | (uint32_t)(a & 0xFFu) << 24) | (0x3F800000ull << 32);
@@ -601,18 +593,16 @@ static PS2_QUENTE int du_ult, dv_ult;
 
 static inline int mesma_chave(const GsrEstado *e, unsigned op_bits, uint32_t clut)
 {
-    Chave k;
-    /* V25: caminho comum (nada mudou) sem montar a chave nem memcmp */
+    /* V25: caminho comum (nada mudou) sem montar a chave */
     if (chave_valida && c_validos &&
         e->modo == ultima_chave.modo && op_bits == ultima_chave.op &&
         clut == ultima_chave.clut && textura_versao == ultima_chave.versao &&
         e->janela == ultima_chave.janela && e->area_ini == ultima_chave.area_ini &&
         e->area_fim == ultima_chave.area_fim && e->mascara == ultima_chave.mascara)
         return 1;
-    k.modo = e->modo; k.janela = e->janela; k.area_ini = e->area_ini; k.area_fim = e->area_fim;
-    k.mascara = e->mascara; k.op = op_bits; k.clut = clut; k.versao = textura_versao;
-    if (chave_valida && c_validos && memcmp(&k, &ultima_chave, sizeof(k)) == 0) return 1;
-    ultima_chave = k;
+    ultima_chave.modo = e->modo; ultima_chave.janela = e->janela;
+    ultima_chave.area_ini = e->area_ini; ultima_chave.area_fim = e->area_fim; ultima_chave.mascara = e->mascara;
+    ultima_chave.op = op_bits; ultima_chave.clut = clut; ultima_chave.versao = textura_versao;
     chave_valida = 1;
     return 0;
 }
@@ -900,24 +890,22 @@ void gsr_poligono(const GsrEstado *e, const GsrVertice *v, int n, unsigned op, u
     reservar(2u + 3u * (unsigned)n);
     {
         uint64_t *p = fila_ptr();
-        unsigned k = 1u + (tex ? 3u : 2u) * (unsigned)n;
-        uint64_t cor0 = rgba(v[0].r, v[0].g, v[0].b, a), meio = 0;
-        if (tex && n == 4) {                         /* 0.39.0: meio texel (ver meio_texel_quad) */
-            int xs[4], ys[4], us[4], vs[4];
-            for (i = 0; i < 4; i++) { xs[i] = v[i].x; ys[i] = v[i].y; us[i] = v[i].u; vs[i] = v[i].v; }
-            meio = meio_texel_quad(xs, ys, us, vs);
-        }
+        int por_vert = gouraud && !(tex && (op & 1u));     /* cor chapada: o RGBAQ vai uma vez só */
+        unsigned k = 1u + (tex ? 2u : 1u) * (unsigned)n + (por_vert ? (unsigned)n : 1u);
+        uint64_t cor0 = rgba(v[0].r, v[0].g, v[0].b, a);
         uint64_t *p0 = p;
         if (tex && (op & 1u)) cor0 = rgba(0x80, 0x80, 0x80, a);
         p[0] = (uint64_t)k | (1ull << 60); p[1] = 0xEull;
         p[2] = prim; p[3] = R_PRIM;
         p += 4;
         for (i = 0; i < n; i++) {
-            p[0] = (gouraud && !(tex && (op & 1u))) ? rgba(v[i].r, v[i].g, v[i].b, a) : cor0;
-            p[1] = R_RGBAQ;
-            p += 2;
+            if (por_vert || !i) {
+                p[0] = por_vert ? rgba(v[i].r, v[i].g, v[i].b, a) : cor0;
+                p[1] = R_RGBAQ;
+                p += 2;
+            }
             if (tex) {
-                p[0] = uv(v[i].u + du, v[i].v + dv) | meio; p[1] = R_UV;
+                p[0] = uv(v[i].u + du, v[i].v + dv) | MEIO_TEXEL; p[1] = R_UV;
                 p += 2;
             }
             p[0] = xyz_vert(v[i].x, v[i].y); p[1] = R_XYZ2;
@@ -930,6 +918,94 @@ void gsr_poligono(const GsrEstado *e, const GsrVertice *v, int n, unsigned op, u
 
 static inline int s11(uint32_t n) { return (int)((int32_t)(n << 21) >> 21); }
 
+#ifdef GSR_COM_GPU_PS1
+/* Um qword da fila (UCAB) numa escrita só (sq). Em C não dá: o GCC trata 128 bits como par de registradores e grava em
+ * duas metades (dois sd), que era o que se queria evitar. */
+typedef struct { uint64_t d[2]; } __attribute__((aligned(16), may_alias)) Qw;
+static inline __attribute__((always_inline)) void qw(uint64_t *p, uint64_t valor, uint64_t reg)
+{
+    uint64_t t;
+    __asm__("pcpyld %1, %2, %3\n\tsq %1, %0" : "=m"(*(Qw *)p), "=&r"(t) : "r"(reg), "r"(valor));
+}
+
+/* V29: mesmo resultado de gpu.c poligono() + gsr_poligono(), lendo o pacote GP0 direto (cor 0x00BBGGRR já está no
+ * formato do RGBAQ). X e Y andam juntos, em meias palavras (MMI): o par "11 bits com sinal + deslocamento + OFS"
+ * deslocado 4 bits já é o XYZ2 (0..4094, sempre cabe). O UV não tem deslocamento: estado_textura devolve du = dv = 0
+ * em todos os caminhos. */
+void gsr_poligono_pk(const GsrEstado *e, const uint32_t *pk, unsigned op, uint32_t clut, int ox, int oy)
+{
+    const int tex = (op & 4u) != 0, por_vert = (op & 16u) && (op & 5u) != 5u;
+    const unsigned n = (op & 8u) ? 4u : 3u, passo = 1u + !!(op & 4u) + !!(op & 16u);
+    const uint32_t *q = pk + 1, *fim = q + passo * n;       /* q: a posição do vértice */
+    const uint32_t *t = q;
+    uint32_t desl = (uint32_t)((ox + OFS) & 0xFFFF) | (uint32_t)(oy + OFS) << 16, fora;
+    uint32_t xy[4];
+    AlvoLargo *la;
+    {
+        uint64_t mn, mx, v, lim = 1023u | (511u << 16);
+        uint32_t *o = xy;
+#define VERT(d, w) __asm__("psllh %0, %1, 5\n\tpsrah %0, %0, 5\n\tpaddh %0, %0, %2" : "=&r"(d) : "r"((uint64_t)(w)), "r"((uint64_t)desl))
+        VERT(v, *t);
+        mn = mx = v;
+        for (;;) {
+            uint32_t s;
+            __asm__("psllh %0, %1, 4" : "=r"(s) : "r"(v));
+            *o++ = s;
+            t += passo;
+            if (t == fim) break;
+            VERT(v, *t);
+            __asm__("pminh %0, %0, %2\n\tpmaxh %1, %1, %2" : "+r"(mn), "+r"(mx) : "r"(v));
+        }
+#undef VERT
+        __asm__("psubh %0, %1, %2\n\tpcgth %0, %0, %3" : "=&r"(fora) : "r"(mx), "r"(mn), "r"(lim));
+    }
+    if (fora) return;                                       /* mais de 1023 x 511: a GPU não desenha */
+    la = largo_on ? largo_alvo(e) : NULL;
+    desenhou_desde_flush = 1;
+    if (!mesma_chave(e, (op & 0x17u) | 0x100u, (tex && ((e->modo >> 7) & 3u) < 2u) ? clut : 0u)) {
+        int du = 0, dv = 0;
+        estado_comum(e, (op & 2u) != 0, tex, (op & 16u) && (e->modo & 0x200u));
+        if (tex) estado_textura(e, op, clut, &du, &dv);
+        ultima_chave.versao = textura_versao;
+        du_ult = du; dv_ult = dv;
+    }
+    if (__builtin_expect(adi_ativo || fila_n + 2u + 3u * n > FILA_QW, 0)) reservar(2u + 3u * n);
+    {
+        uint64_t *p = fila_ptr(), *p0 = p;
+        const uint32_t *o = xy;
+        const uint64_t alfa = (0x3F800000ull << 32) | (tex ? 0x80000000u : 0x7F000000u), rgb = 0xFFFFFFu;
+        const uint64_t rcor = R_RGBAQ, rxyz = R_XYZ2;
+        unsigned k = 1u + (tex ? 2u : 1u) * n + (por_vert ? n : 1u);
+        /* PRIM: tira de triângulos, contexto 2, UV; IIP = gouraud, TME = textura, ABE = semi */
+        uint64_t prim = 4u | (1u << 9) | (1u << 8) | ((op & 16u) >> 1) | ((op & 4u) << 2) | ((op & 2u) << 5);
+        qw(p, (uint64_t)k | (1ull << 60), 0xEull);
+        qw(p + 2, prim, R_PRIM);
+        qw(p + 4, ((op & 5u) == 5u ? 0x808080u : (pk[0] & rgb)) | alfa, rcor);
+        p += 6;
+        if (tex) {
+            const uint64_t ruv = R_UV;
+            for (;;) {
+                uint32_t c = q[1];
+                qw(p, ((c & 0xFFu) << 4) | ((c & 0xFF00u) << 12) | MEIO_TEXEL, ruv);
+                qw(p + 2, *o++, rxyz);
+                p += 4;
+                q += passo;
+                if (q == fim) break;
+                if (por_vert) { qw(p, (q[-1] & rgb) | alfa, rcor); p += 2; }
+            }
+        } else
+            for (;;) {
+                qw(p, *o++, rxyz);
+                p += 2;
+                q += passo;
+                if (q == fim) break;
+                if (por_vert) { qw(p, (q[-1] & rgb) | alfa, rcor); p += 2; }
+            }
+        fila_n += 1u + k;
+        if (la) largo_pacote(la, p0, 1u + k, 0);
+    }
+}
+#else
 /* V29: mesmo resultado de gpu.c poligono() + gsr_poligono(), lendo o pacote
  * GP0 direto (cor 0x00BBGGRR já está no formato do RGBAQ). */
 void gsr_poligono_pk(const GsrEstado *e, const uint32_t *pk, unsigned op, uint32_t clut, int ox, int oy)
@@ -977,12 +1053,7 @@ void gsr_poligono_pk(const GsrEstado *e, const uint32_t *pk, unsigned op, uint32
         unsigned k = 1u + (tex ? 3u : 2u) * n;
         int bruto = tex && (op & 1u);
         uint64_t q32 = 0x3F800000ull << 32, aa = (uint64_t)(a << 24);
-        uint64_t cor0 = bruto ? (0x808080u | aa | q32) : ((cor[0] & 0xFFFFFFu) | aa | q32), meio = 0;
-        if (tex && n == 4u) {                        /* 0.39.0: meio texel (ver meio_texel_quad) */
-            int us[4], vs[4];
-            for (i = 0; i < 4u; i++) { us[i] = (int)(uvw[i] & 255u); vs[i] = (int)((uvw[i] >> 8) & 255u); }
-            meio = meio_texel_quad(xs, ys, us, vs);
-        }
+        uint64_t cor0 = bruto ? (0x808080u | aa | q32) : ((cor[0] & 0xFFFFFFu) | aa | q32);
         uint64_t *p0 = p;
         p[0] = (uint64_t)k | (1ull << 60); p[1] = 0xEull;
         p[2] = prim; p[3] = R_PRIM;
@@ -993,7 +1064,7 @@ void gsr_poligono_pk(const GsrEstado *e, const uint32_t *pk, unsigned op, uint32
             p += 2;
             if (tex) {
                 uint32_t u = ((uvw[i] & 255u) + (uint32_t)du) << 4, v = (((uvw[i] >> 8) & 255u) + (uint32_t)dv) << 4;
-                p[0] = (uint64_t)(u & 0x3FFFu) | ((uint64_t)(v & 0x3FFFu) << 16) | meio; p[1] = R_UV;
+                p[0] = (uint64_t)(u & 0x3FFFu) | ((uint64_t)(v & 0x3FFFu) << 16) | MEIO_TEXEL; p[1] = R_UV;
                 p += 2;
             }
             p[0] = xyz_vert(xs[i], ys[i]);
@@ -1004,11 +1075,12 @@ void gsr_poligono_pk(const GsrEstado *e, const uint32_t *pk, unsigned op, uint32
         if (la) largo_pacote(la, p0, 1u + k, 0);
     }
 }
+#endif
 
 void gsr_sprite(const GsrEstado *e, const GsrVertice *p, int w, int h, unsigned op, uint32_t clut)
 {
     int tex = (op & 4u) != 0, semi = (op & 2u) != 0;
-    int du = 0, dv = 0, a = tex ? 0x80 : 0x7F, r = p->r, g = p->g, b = p->b;
+    int du = 0, dv = 0, uw = w, vh = h, a = tex ? 0x80 : 0x7F, r = p->r, g = p->g, b = p->b;
     uint64_t prim = 6u /* sprite */ | (1u << 9) | (1u << 8), *p0;
     AlvoLargo *la;
     if (!w || !h) return;
@@ -1023,6 +1095,10 @@ void gsr_sprite(const GsrEstado *e, const GsrVertice *p, int w, int h, unsigned 
     if (tex) prim |= 1u << 4;
     if (semi) prim |= 1u << 6;
     if (tex && (op & 1u)) r = g = b = 0x80;
+    /* 0.60.0: sprite espelhado (bits 12 e 13 do E1): o UV anda para trás; + 256 para não ficar negativo.
+     * Na horizontal o PS1 começa num U ímpar (foto do console, ps1-tests, gpu/texture-flip). */
+    if (tex && (e->modo & 0x1000u)) { du += 256 + !(p->u & 1); uw = -w; }
+    if (tex && (e->modo & 0x2000u)) { dv += 256; vh = -h; }
     reservar(9);
     p0 = fila_ptr();
     tag_ad(tex ? 6u : 4u);
@@ -1037,7 +1113,7 @@ void gsr_sprite(const GsrEstado *e, const GsrVertice *p, int w, int h, unsigned 
      * PS1 é sempre 1:1, então o meio texel escolhe o mesmo texel nos dois. */
     if (tex) ad(R_UV, uv(p->u + du, p->v + dv) + MEIO_TEXEL);
     ad(R_XYZ2, xyz(p->x, p->y));
-    if (tex) ad(R_UV, uv(p->u + du + w, p->v + dv + h) + MEIO_TEXEL);
+    if (tex) ad(R_UV, uv(p->u + du + uw, p->v + dv + vh) + MEIO_TEXEL);
     ad(R_XYZ2, xyz(p->x + w, p->y + h));
     if (la) {
         /* 0.44.0: sprites no corte do 4:3; os de cor sólida da largura toda (fade, limpeza) até as bordas */
@@ -1260,9 +1336,15 @@ int gsr_gs_mais_novo(unsigned x, unsigned y, unsigned w, unsigned h)
 #define GSR_D1_MADR ((volatile uint32_t *)0x10009010)
 #define GSR_D1_QWC ((volatile uint32_t *)0x10009020)
 #define GSR_BUSDIR ((volatile uint64_t *)0x12001040)
+/* 0.60.0: o DMA do VIF1 ao contrário só entrega blocos de 8 qwords; o resto fica na FIFO e tem de ser tirado pela CPU.
+ * Antes, uma leitura de tamanho que não é múltiplo de 128 bytes (8x1 pontos, por exemplo) esperava o DMA até o limite e
+ * voltava com erro no PS2 real. O PCSX2 entrega qualquer tamanho e não mostra. */
+#define GSR_VIF1_FIFO 0x10005000u
+#define GSR_CSR ((volatile uint64_t *)0x12001000)
+#define GSR_GIF_STAT ((volatile uint32_t *)0x10003020)
 int gsr_ler(uint32_t bytes, unsigned fbw, unsigned x, unsigned y, unsigned w, unsigned h, uint16_t *saida)
 {
-    unsigned qwc = (w * h * 2u + 15u) / 16u, espera = 0;
+    unsigned qwc = (w * h * 2u + 15u) / 16u, espera = 0, i;
     int ok;
     if (!g_gsr_ativo || !w || !h) return 0;
     reservar(7);
@@ -1272,16 +1354,33 @@ int gsr_ler(uint32_t bytes, unsigned fbw, unsigned x, unsigned y, unsigned w, un
     ad(R_TRXREG, (uint64_t)w | ((uint64_t)h << 32));
     ad(R_FINISH, 0);
     ad(R_TRXDIR, 1);
+    /* 0.60.0: o fim do DMA não é o fim do desenho: até 16 qwords ainda esperam na FIFO do GIF atrás de um desenho grande.
+     * Virar o barramento nessa hora prendia o próprio pedido de leitura lá dentro e o GS nunca respondia. Espera o FINISH
+     * (tudo o que veio antes acabou) e a FIFO vazia (o TRXDIR chegou). */
+    *GSR_CSR = 2;
     gsr_flush();
     dmaKit_wait(DMA_CHANNEL_GIF, 0);
+    while ((!(*GSR_CSR & 2u) || ((*GSR_GIF_STAT >> 24) & 0x1Fu)) && ++espera < 50000000u) {}
     FlushCache(0);
     *GSR_VIF1_STAT = 1u << 23;            /* FDR: o VIF1 lê do GS */
     *GSR_BUSDIR = 1;
-    *GSR_D1_QWC = qwc;
-    *GSR_D1_MADR = (uint32_t)(uintptr_t)saida & 0x0FFFFFFFu;
-    *GSR_D1_CHCR = 0x100;                 /* começa, para a memória */
-    while ((*GSR_D1_CHCR & 0x100) && ++espera < 50000000u) {}
+    if (qwc & ~7u) {
+        *GSR_D1_QWC = qwc & ~7u;
+        *GSR_D1_MADR = (uint32_t)(uintptr_t)saida & 0x0FFFFFFFu;
+        *GSR_D1_CHCR = 0x100;             /* começa, para a memória */
+        while ((*GSR_D1_CHCR & 0x100) && ++espera < 50000000u) {}
+    }
+    for (i = qwc & ~7u; i < qwc && espera < 50000000u; i++) {
+        while (!((*GSR_VIF1_STAT >> 24) & 0x1Fu) && ++espera < 50000000u) {}
+        if (espera < 50000000u)           /* 128 bits de uma vez, sem passar pelo cache */
+            __asm__ volatile("lq $8, 0(%0)\n sq $8, 0(%1)\n sync" : : "r"(GSR_VIF1_FIFO),
+                             "r"((((uint32_t)(uintptr_t)saida & 0x0FFFFFFFu) | 0x20000000u) + i * 16u) : "$8", "memory");
+    }
     ok = espera < 50000000u;
+    if (!ok)
+        printf("gs_render: leitura do GS %u,%u %ux%u travou (falta %u qw, CHCR %x, VIF1 %x, GIF %x, CSR %x)\n", x, y, w, h,
+               (unsigned)*GSR_D1_QWC, (unsigned)*GSR_D1_CHCR, (unsigned)*GSR_VIF1_STAT,
+               (unsigned)*GSR_GIF_STAT, (unsigned)*GSR_CSR);
     espera = 0;
     while (((*GSR_VIF1_STAT >> 24) & 0x1Fu) && ++espera < 50000000u) {}
     *GSR_VIF1_STAT = 0;
@@ -1290,7 +1389,6 @@ int gsr_ler(uint32_t bytes, unsigned fbw, unsigned x, unsigned y, unsigned w, un
     reservar(3);
     tag_ad(1);
     ad(R_TRXDIR, 3);
-    if (!ok) printf("gs_render: leitura do GS %u,%u %ux%u travou\n", x, y, w, h);
     return ok;
 }
 
