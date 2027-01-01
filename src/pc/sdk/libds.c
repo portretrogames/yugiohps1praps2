@@ -501,6 +501,12 @@ static void stream_video(const u8 *raw)
     if (header.secCount + 1 == header.nSectors) {
         st_last_frame = header.frameCount;
         st_last_loc = slot->header.loc;
+#ifdef MEMORIES_PS2
+        {
+            void Video640_Pedaco(const void *dados, unsigned tamanho); /* src/ps2/video640.c */
+            Video640_Pedaco(slot->data, header.nSectors * 2016u);
+        }
+#endif
         slot->state = 2;
         st_next_in++;
         st_filling = -1;

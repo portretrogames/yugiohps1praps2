@@ -81,6 +81,16 @@ int DecDCTvlc2(u32 *bitstream, u32 *out, DECDCTTAB table)
     unsigned qscale = header[2], produced = 0, i;
     u16 *codes = (u16 *)(out + 1);
     (void)table;
+#ifdef MEMORIES_PS2
+    {
+        /* A abertura em 640x480 (src/ps2/video640.c): o IPU faz a imagem; para o MDEC o quadro é vazio. */
+        int Video640_Decodifica(const void *dados);
+        if (Video640_Decodifica(bitstream)) {
+            out[0] = 0x38000000u;
+            return 0;
+        }
+    }
+#endif
     if (!vlc_lut[0xFFFF]) {
         for (i = 0; i < sizeof(vlc_table) / sizeof(vlc_table[0]); i++) {
             unsigned first = (unsigned)vlc_table[i].code << (16 - vlc_table[i].bits), k;
@@ -407,6 +417,7 @@ static void complete_request_int(void)
         }
         produced += macroblock;
     }
+    if (!produced) memset(bytes, 0, wanted); /* quadro vazio (vídeo 640x480): preto, não o que havia na memória */
     output = NULL;
     callback = out_callback;
     if (callback) callback();

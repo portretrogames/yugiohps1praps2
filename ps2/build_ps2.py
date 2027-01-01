@@ -448,7 +448,7 @@ def main():
 
     output = options.output or f"{build}/YFM_PS2.ELF"
     libraries = ["-L" + PS2SDK + "/ee/lib", "-L" + PS2SDK + "/ports/lib", "-L" + GSKIT + "/lib",
-                 "-lgskit", "-ldmakit", "-lpatches", "-laudsrv", "-lpad", "-lfileXio", "-lfreetype", "-lpng", "-lz",
+                 "-lmpeg", "-lgskit", "-ldmakit", "-lpatches", "-laudsrv", "-lpad", "-lfileXio", "-lfreetype", "-lpng", "-lz",
                  "-ldebug", "-leedebug", "-lgraph", "-ldma", "-lm"]
     objects = [obj(s) for s in game + native] + generated
     with open(f"{build}/objects.txt", "w") as handle:

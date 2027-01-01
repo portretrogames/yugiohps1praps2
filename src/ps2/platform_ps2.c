@@ -38,6 +38,7 @@ extern int fileXioInit(void); /* newlib then goes through fileXio (iomanX device
 #include "pc/saves/save_menu.h"
 #include "pc/saves/deck_menu.h"
 #include "gs_gpu.h"
+#include "video640.h"
 #include "kit_teste_video.h"
 #include "kit_console.h"
 #include "ajustes.h"
@@ -1031,6 +1032,7 @@ void Ps2_MovieFrame(int rgb24)
         }
     } else if (total) {
         printf("ps2: video terminou (%u quadros)\n", total);
+        Video640_Fim();
         total = frames = 0;
         Ps2_LogSave();
     }
@@ -1495,7 +1497,14 @@ int main(int argc, char **argv)
 #include "pc/saves/save_menu.h"
 #include "pc/saves/deck_menu.h"
 #define OV 3 /* the menus are drawn at three times the screen and reduced */
-static uint32_t overlay_argb[320 * OV * 240 * OV];
+static uint32_t overlay_argb[320 * OV * 240 * OV] __attribute__((aligned(64)));
+/* O vídeo 640x480 (video640.c) usa este rascunho enquanto toca: os menus do port não abrem num vídeo de
+ * 24 bits, e cada desenho deles começa do zero. */
+void *Ps2_RascunhoDosMenus(size_t *bytes)
+{
+    *bytes = sizeof(overlay_argb);
+    return overlay_argb;
+}
 /* The port's menus on the PS2: drawn on the CPU into an opaque box and
  * written into the shown picture's copy as plain pixels (gs_gpu.c), with no
  * texture and no blending on the GS. The box is the menu's own rectangle;
@@ -1505,7 +1514,7 @@ const uint16_t *Ps2_OverlayBox(int *changed, int *bx, int *by, int *bw, int *bh)
 {
     static unsigned last_signature;
     static int was_shown, x0, y0, w0, h0;
-    int shown = SaveMenu_Active() || DeckMenu_Active() || Menu_NoticeShown();
+    int shown = (SaveMenu_Active() || DeckMenu_Active() || Menu_NoticeShown()) && !Video640_Ativo();
     unsigned signature;
     if (!shown) {
         was_shown = 0;

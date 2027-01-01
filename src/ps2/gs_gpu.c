@@ -33,6 +33,7 @@
 #include "gs_gpu.h"
 #include "kit/gs_render.h"
 #include "kit/pcrtc.h"
+#include "video640.h"
 
 typedef uint64_t u64q;
 
@@ -60,6 +61,12 @@ static int compose_page = COMPOSE_PAGE;
  * nova ia para a página que a TV estava mostrando: metade da tela trocava num VBlank e o resto no
  * seguinte (rasgo em quase todo quadro da abertura, captura de 60 Hz do PS2 real, 24/12/2026). */
 #define FBP_24_B COMPOSE_PAGE
+/* O vídeo 640x480 CT32 (FBW 10, 150 páginas): dois buffers, das páginas dos vídeos de 24 bits até o meio do
+ * cache de texturas, que não trabalha durante o vídeo (gsr_cache_perdido depois). No 240p: a imagem inteira em
+ * P640_A e dois buffers de 640x240 (80 páginas cada) depois dela. */
+#define P640_A 128
+#define P640_B 278
+#define P640_MEIA 80
 #define OFFSET 1024      /* XYOFFSET (context 1): coordinates are window + 1024 */
 #define WIDE_FBW 7       /* a imagem larga de 320 (428 de largura) */
 #define WIDE_SHOW 426    /* 2560 / 6: o que o PCRTC mostra com MAGH 5 */
@@ -479,7 +486,8 @@ static void screen_for(int key, int w, int h)
          * e escondia). Os mesmos números da gsKit (port do SMW): NTSC
          * começa na linha 26 do campo, 50 em linhas de quadro; o ajuste y
          * acima também dobra. */
-        uint64_t display = pcrtc_display(0, 1, (unsigned)w, (unsigned)h, 0, x + 8 * pos_x, 2 * pos_y); /* kit/pcrtc.h */
+        uint64_t display = pcrtc_display(0, 1, (unsigned)w, h == 480 ? 240u : (unsigned)h, 0, x + 8 * pos_x, 2 * pos_y); /* kit/pcrtc.h */
+        if (h == 480) display &= ~(3ull << 27); /* o vídeo 640x480: a mesma área, uma linha do quadro por linha */
         *GS_DISPLAY1 = display;
         *GS_DISPLAY2 = display;
     } else if (key == 1) {
@@ -489,7 +497,7 @@ static void screen_for(int key, int w, int h)
          * o PCSX2 mostrava). Altura na tela 2h, a partir da linha 35. A largura
          * é a da imagem ampliada (magh * w), não a do modo inteiro (1440):
          * senão o PCRTC lia pontos da VRAM além do quadro (lixo à direita). */
-        uint64_t display = pcrtc_display(1, 0, (unsigned)w, (unsigned)h, 1, 4 * pos_x, 2 * pos_y); /* kit/pcrtc.h */
+        uint64_t display = pcrtc_display(1, 0, (unsigned)w, (unsigned)h, h != 480, 4 * pos_x, 2 * pos_y); /* kit/pcrtc.h */
         *GS_DISPLAY1 = display;
         *GS_DISPLAY2 = display;
     }
@@ -507,7 +515,9 @@ static void display(int fbp, int fbw, int psm, int x, int y, int w, int h, int i
     uint64_t dispfb = (uint64_t)fbp | ((uint64_t)fbw << 9) | ((uint64_t)psm << 15) | ((uint64_t)x << 32) | ((uint64_t)y << 43);
     int mudou = h != mode_h || key != mode_key || w != mode_w || pos_mudou;
     shown_fbp = fbp, shown_fbw = fbw, shown_psm = psm, shown_dx = x, shown_dy = y, shown_dw = w, shown_dh = h;
-    if (h != mode_h || key != mode_key) {
+    /* Entrar e sair do vídeo 640x480 no 480p e no 480i não troca o modo (a TV apagaria): só o DISPLAY. */
+    int so_linhas = key == mode_key && (key == 1 || key == 2) && (h == 480 || mode_h == 480);
+    if (key != mode_key || (h != mode_h && !so_linhas)) {
         if (key == 99) graph_set_mode(GRAPH_MODE_INTERLACED, GRAPH_MODE_NTSC, GRAPH_MODE_FRAME, GRAPH_DISABLE);
         else if (key == 1) graph_set_mode(GRAPH_MODE_NONINTERLACED, GRAPH_MODE_HDTV_480P, GRAPH_MODE_FRAME, GRAPH_DISABLE);
         else if (key == 2) graph_set_mode(GRAPH_MODE_INTERLACED, GRAPH_MODE_NTSC, GRAPH_MODE_FIELD, GRAPH_DISABLE);
@@ -517,11 +527,11 @@ static void display(int fbp, int fbw, int psm, int x, int y, int w, int h, int i
         graph_set_output(1, 0, 1, 0, 1, 0xFF);
         mode_w = w, mode_h = h, mode_key = key;
         environment(); /* a mode change resets the GS's drawing registers */
-    } else if (w != mode_w || pos_mudou) {
+    } else if (mudou) {
         /* Só a largura (4:3 <-> 16:9): a ampliação horizontal do PCRTC muda
          * (320: MAGH 7; 426: MAGH 5), o modo de vídeo não. Ou a posição. */
         screen_for(key, w, h);
-        mode_w = w;
+        mode_w = w, mode_h = h;
     }
     if (na_vblank && !mudou) {
         dispfb_pendente = dispfb;
@@ -713,6 +723,44 @@ void GsGpu_Show(int x, int y, int w, int h, int rgb24)
     display(0, VRAM_FBW, PSM_CT16, x & 1023, y & 511, w, h, h > 256);
 }
 
+/* A imagem nova do vídeo 640x480 (video640.c) na tela. */
+static void mostra_640(void)
+{
+    extern void gsr_cache_perdido(void); /* kit_gs_render.c */
+    int qw, page, h = 480;
+    void *cadeia;
+    while (dispfb_armado) {} /* a troca anterior ainda não foi aplicada */
+    if (video_mode) page = shown_fbw == 10 && shown_fbp == P640_A ? P640_B : P640_A;
+    else page = P640_A;
+    wait_idle();
+    cadeia = Video640_Cadeia((unsigned)page * 32u, &qw);
+    dma_channel_send_chain(DMA_CHANNEL_GIF, cadeia, qw, 0, 0);
+    dma_channel_wait(DMA_CHANNEL_GIF, 0);
+    if (!video_mode) {
+        /* 240p: a média de cada duas linhas (bilinear no meio delas); a largura fica nos 640. */
+        page = shown_fbw == 10 && shown_fbp == P640_B ? P640_B + P640_MEIA : P640_B;
+        h = 240;
+        reg(R_TEXFLUSH, 0);
+        reg(R_FRAME, (uint64_t)page | (10ull << 16));
+        reg(R_SCISSOR, (639ull << 16) | (239ull << 48));
+        reg(R_TEST, (1ull << 16) | (1ull << 17));
+        reg(R_TEX0, (uint64_t)(P640_A * 32) | (10ull << 14) | (10ull << 26) | (9ull << 30) | (1ull << 35));
+        reg(R_TEX1, (1 << 5) | (1 << 6));
+        reg(R_CLAMP, 1 | (1 << 2));
+        reg(R_PRIM, 6 | (1 << 4) | (1 << 8));
+        reg(R_UV, 8 | (16ull << 16));
+        reg(R_XYZ2, (uint64_t)(OFFSET << 4) | ((uint64_t)(OFFSET << 4) << 16));
+        reg(R_UV, (640 * 16 + 8) | ((uint64_t)(481 * 16) << 16));
+        reg(R_XYZ2, (uint64_t)((OFFSET + 640) << 4) | ((uint64_t)((OFFSET + 240) << 4) << 16));
+        environment();
+    }
+    gsr_cache_perdido();
+    wait_idle();
+    na_vblank = 1;
+    display(page, 10, PSM_CT32, 0, 0, 640, h, 0);
+    na_vblank = 0;
+}
+
 void GsGpu_Present(const uint16_t *vram, int x, int y, int w, int h, int rgb24)
 {
     if (!active) return;
@@ -730,7 +778,10 @@ void GsGpu_Present(const uint16_t *vram, int x, int y, int w, int h, int rgb24)
     }
     flush();
     frame_number++;
-    if (rgb24) {
+    if (rgb24 && Video640_Ativo()) {
+        if (Video640_Nova()) mostra_640(); /* sem imagem nova: fica a anterior */
+        overlay_lost = 1;
+    } else if (rgb24) {
         /* The PS1's 24-bit picture is the GS's PSMCT24 byte for byte: rows
          * copied as they are, no conversion on the EE. */
         int row, cw = w > 320 ? 320 : w, ch = h > 256 ? 256 : h;
