@@ -94,8 +94,8 @@ Testado no PCSX2 e num PS2 de verdade (USB exFAT, pelo OPL):
 |---|---|
 | Abertura, título, menus, nome, prólogo, montar deck | funciona |
 | Duelos (mão, campo 3D, estrelas, fusão, campos, CPU) | funciona, 60 fps |
-| Batalha 3D dos monstros (Quadrado) | funciona, 60 fps |
-| Vídeos (STR) | 15 fps no PCSX2; no console ainda em ajuste |
+| Batalha 3D dos monstros (Quadrado) | funciona |
+| Vídeos (STR) | funciona, 15 fps (o ritmo do original), sem rasgos; abertura em 640x480 a 30 fps com uma cópia do disco preparada ([como fazer](tools/ps2/abertura/LEIA-ME.md)) |
 | Som | funciona (mixado a 22 kHz) |
 | Save / load | funciona: 5 slots em `YFM-SAVE/saves/` |
 | Português (BR) | textos, menus, cartas e descrições; nomes das cartas como na dublagem brasileira |

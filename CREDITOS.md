@@ -30,7 +30,8 @@ ou do FM Recompiled pedirem para mudar ou retirar alguma coisa, a gente atende.
 - **[ps2dev](https://github.com/ps2dev/ps2dev)** — o compilador (`ee-gcc`) e as ferramentas para o
   Emotion Engine e o IOP.
 - **[PS2SDK](https://github.com/ps2dev/ps2sdk)** — o kernel, os drivers do IOP (USB, FAT/exFAT,
-  controle, `audsrv`, `fileXio`) e as bibliotecas usadas pelo port.
+  controle, `audsrv`, `fileXio`) e as bibliotecas usadas pelo port. A `libmpeg` (Eugene Plotnikov, Academic Free
+  License 2.0) vai em `src/ps2/libmpeg/` com uma correção nossa na cor.
 - **[gsKit](https://github.com/ps2dev/gsKit)** — biblioteca gráfica do GS.
 - **[ps2sdk-ports](https://github.com/ps2dev/ps2sdk-ports)** — libpng, zlib e FreeType compiladas
   para o PS2.

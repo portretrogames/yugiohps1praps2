@@ -261,6 +261,8 @@ Mapa da memória do GS (páginas de 8 KB): 0–127 VRAM do PS1, 128–167 vídeo
 
 ## 11. Pendências conhecidas
 
+- Abertura em 640x480 (opcional): se a cópia do disco traz MPEG-2 nos setores do MOVIE.STR
+  (`tools/ps2/abertura/`), o IPU decodifica (`src/ps2/video640.c`) a 15 ou 30 quadros por segundo; sem ele, MDEC.
 - Vídeos: rodam a 15 quadros por segundo, que é o ritmo do próprio MOVIE.STR (10 setores por
   quadro a 150 setores/s); o MDEC em software gasta uns 21 ms por quadro no console (40 no
   PCSX2), dentro dos 66 ms. O som cortava porque o buffer do audsrv tem só 1175 quadros

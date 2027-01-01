@@ -1,5 +1,12 @@
 <!-- Texto para colar na página da release. O zip é anexado sozinho pela Action (.github/workflows/release.yml). -->
-Port **nativo** de Yu-Gi-Oh! Forbidden Memories (PS1, SLUS-01411) para PlayStation 2. Esta versão dá às telas do port a **cara do próprio jogo**.
+Port **nativo** de Yu-Gi-Oh! Forbidden Memories (PS1, SLUS-01411) para PlayStation 2. Esta versão deixa os **vídeos sem rasgos** e corrige o travamento do CARREGAR JOGO.
+
+## Novidades da 0.3.4 beta
+- **Vídeos sem rasgos:** a imagem do vídeo de abertura trocava no meio da tela em boa parte dos quadros. Agora cada quadro entra inteiro. Conferido num PS2 de verdade: nenhum rasgo, a 15 quadros por segundo, que é o ritmo do vídeo original.
+- **CARREGAR JOGO não trava mais pela ISO:** com um slot vazio, o jogo aberto pela ISO no OPL ficava preso ao abrir a tela.
+- **Abertura em alta resolução (opcional, para quem quiser montar a sua):** o port sabe tocar o vídeo de abertura em **640x480 a 30 quadros por segundo**, se a sua cópia do disco tiver um vídeo assim. O pacote não traz vídeo nenhum, porque ele é do jogo; com o seu disco a abertura é a original. As ferramentas e o passo a passo estão em [tools/ps2/abertura](https://github.com/portretrogames/yugiohps1praps2/blob/main/tools/ps2/abertura/LEIA-ME.md).
+- **Desenho novo:** a parte que desenha o jogo agora é a mesma dos outros ports de PS1 da Retrogames e gasta menos memória.
+- O ELF ficou menor.
 
 ## Novidades da 0.3.3 beta
 - **Telas com o visual do Yu-Gi-Oh:** a tela AJUSTES, as trapaças, o "A imagem apareceu?", o carregando, o título e a tela de apoio agora usam a **fonte do jogo** (com os acentos do português desenhados no mesmo estilo), **caixas com a pedra de hieróglifos** e o azul das janelas do jogo, uma **carta girando** ao lado da opção marcada e uma **transição em círculo** ao entrar e sair dos ajustes. Tudo é lido do seu disco na hora: nada do jogo vem no pacote.
@@ -41,7 +48,7 @@ Port **nativo** de Yu-Gi-Oh! Forbidden Memories (PS1, SLUS-01411) para PlayStati
 **A imagem do jogo não vem no pacote**, e a ISO que você montar tem o seu jogo dentro: não compartilhe.
 
 ## Problemas conhecidos
-- Vídeos ainda em ajuste fino no console.
+- Na batalha 3D, o golpe de alguns monstros mostra um losango colorido por cima da cena. Já acontecia antes desta versão.
 - O nome escrito no topo da arte da carta e as imagens com texto (menu principal, game over) continuam em inglês.
 
 Achou um bug? Abra uma issue com o `YFM-LOG.txt` (ao lado do ELF; pela ISO, na pasta `YFMPS2` do memory card) e uma foto da tela.
