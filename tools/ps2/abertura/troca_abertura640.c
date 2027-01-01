@@ -117,7 +117,7 @@ int main(int argc, char **argv)
             if (!(s[18] & 4)) {
                 if (de16(s + 24) != 0x160 || de16(s + 32) != (unsigned)q || de16(s + 28) != (unsigned)k) morre("setor de vídeo inesperado");
                 total = (int)de16(s + 30); lista[k++] = setor;
-                if (total < 1 || total > 40) morre("quadro com número de setores inesperado");
+                if (total < 1 || total > 32) morre("quadro com número de setores inesperado");
             }
             setor++;
         }
