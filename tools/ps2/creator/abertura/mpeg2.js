@@ -64,7 +64,7 @@ const Mpeg2 = (() => {
   }
 
   class Saida {
-    constructor() { this.b = new Uint8Array(1 << 19); this.n = 0; this.a = 0; this.r = 0; }
+    constructor() { this.b = new Uint8Array(1 << 21); /* mais que o pior caso: 24 bits por coeficiente */ this.n = 0; this.a = 0; this.r = 0; }
     p(v, n) { /* até 24 bits */
       this.a = (this.a << n) | v; this.r += n;
       while (this.r >= 8) { this.r -= 8; this.b[this.n++] = this.a >>> this.r; }

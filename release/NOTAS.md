@@ -1,6 +1,11 @@
 <!-- Texto para colar na página da release. O zip é anexado sozinho pela Action (.github/workflows/release.yml). -->
 Port **nativo** de Yu-Gi-Oh! Forbidden Memories (PS1, SLUS-01411) para PlayStation 2. O criador do port agora faz a **abertura em alta resolução** a partir do seu próprio disco.
 
+## Novidades da 0.3.6 beta
+- **Abertura em alta resolução mais fiel:** o `criar-port.html` da 0.3.5 errava uma conta ao ler o vídeo do seu disco, e a imagem saía com um pouco de ruído e contornos mais duros que os do original. Corrigido.
+- A diferença na tela é pequena. Para ter a abertura corrigida, crie o port de novo com o `criar-port.html` desta versão, a partir da imagem original do seu disco.
+- O jogo em si é o mesmo da 0.3.4.
+
 ## Novidades da 0.3.5 beta
 - **Abertura em 640x480 a 30 quadros por segundo:** ao criar o port pelo `criar-port.html`, marque "Abertura em alta resolução". A página melhora o vídeo de abertura do **seu disco**, no seu computador: nada é enviado e nenhum vídeo vem no pacote. Conferido num PS2 de verdade, sem perder quadros.
 - Precisa de um navegador com acesso à placa de vídeo (testado no Chrome do Linux com uma RTX 3060 Ti: cerca de 1 minuto; placas mais fracas demoram mais). Sem isso, ou em "Pular", o port sai com a abertura original.

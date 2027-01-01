@@ -99,7 +99,7 @@ const AberturaDisco = (() => {
           const b = AC[e + 1]; run = AC[e + 2]; niv = (j >> (16 - b)) & 1 ? -AC[e + 3] : AC[e + 3]; at += b + 1;
         }
         idx += run + 1; if (idx > 63) throw new Error("vídeo estragado no disco");
-        co[ZIGZAG[idx]] = Math.max(-1024, Math.min(1023, qs ? Math.trunc((niv * QUANT[idx] * qs + 4) / 8) : niv * 2));
+        co[ZIGZAG[idx]] = Math.max(-1024, Math.min(1023, qs ? Math.trunc((niv * QUANT[ZIGZAG[idx]] * qs + 4) / 8) : niv * 2));
       }
       for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { let s = 0; for (let u = 0; u < 8; u++) s += cos[u * 8 + x] * co[y * 8 + u]; li[y * 8 + x] = s; }
       for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { let s = 0; for (let u = 0; u < 8; u++) s += cos[u * 8 + y] * li[u * 8 + x]; dest[pos + y * passo + x] = s; }
