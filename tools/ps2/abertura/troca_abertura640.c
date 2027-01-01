@@ -4,8 +4,8 @@
  *   /tmp/troca_abertura640 <copia.bin> novo.m2v
  *
  * novo.m2v: MPEG-2 progressivo 640x480, só quadros I e P, grupos fechados com cabeçalho de sequência em cada
- * um, 347 quadros (os 346 do original e o último repetido: o decodificador entrega cada quadro quando o
- * seguinte chega). Como gerar: tools/ps2/abertura/LEIA-ME.md.
+ * um. 693 quadros: 30 q/s, dois por quadro do original. 347: 15 q/s, um por quadro. Nos dois casos o último é
+ * repetido, porque o decodificador entrega cada quadro quando o seguinte chega. Como gerar: tools/ps2/abertura/LEIA-ME.md.
  * O fluxo é repartido nos mesmos setores dos quadros do original (src/ps2/video640.h); a leitura, o ritmo e o
  * áudio XA não mudam. Só o port com o video640.c mostra a imagem (num mais antigo, a abertura toca sem ela).
  * NUNCA rode na cópia única do jogo: o programa recusa o arquivo se ele for um atalho. */
@@ -68,9 +68,9 @@ static void morre(const char *m) { fprintf(stderr, "ERRO: %s\n", m); exit(1); }
 int main(int argc, char **argv)
 {
     static uint8_t copia[POR_COPIA * SETOR], outra[POR_COPIA * SETOR], teste[SETOR], fluxo[MAX_FLUXO + 65536];
-    static uint32_t grupo[QUADROS + 2], fim[QUADROS + 2]; /* por quadro: onde começa o grupo que ele abre; onde acaba */
+    static uint32_t grupo[QUADROS * 2 + 2], fim[QUADROS * 2 + 2]; /* por imagem: onde começa o grupo que ele abre; onde acaba */
     struct stat st; FILE *disco, *video; size_t tam; uint32_t pos = 0, seq = UINT32_MAX, folga = UINT32_MAX;
-    int n = 0, setor = 0;
+    int n = 0, setor = 0, m; /* m: imagens por quadro do original */
     if (argc != 3) morre("uso: troca_abertura640 <copia do disco.bin> <novo.m2v>");
     if (lstat(argv[1], &st) || !S_ISREG(st.st_mode)) morre("o disco precisa ser uma cópia comum, não um atalho");
     if (!(video = fopen(argv[2], "rb"))) morre("não abri o vídeo novo");
@@ -84,7 +84,7 @@ int main(int argc, char **argv)
             seq = (uint32_t)i;
         } else if (fluxo[i + 3] == 0) {
             int tipo = fluxo[i + 5] >> 3 & 7;
-            if (n > QUADROS) morre("quadros demais: são 347");
+            if (n > QUADROS * 2) morre("quadros demais: são 347 ou 693");
             if (tipo != 1 && tipo != 2) morre("só quadros I e P");
             if (n) fim[n - 1] = seq != UINT32_MAX ? seq : (uint32_t)i;
             grupo[n] = seq;
@@ -92,9 +92,10 @@ int main(int argc, char **argv)
             seq = UINT32_MAX; n++;
         }
     }
-    if (n != QUADROS + 1) morre("o vídeo precisa ter 347 quadros (o último repetido)");
+    m = n == QUADROS * 2 + 1 ? 2 : 1;
+    if (n != QUADROS * m + 1) morre("o vídeo precisa ter 347 (15 q/s) ou 693 quadros (30 q/s), com o último repetido");
     if (grupo[0] != 0) morre("o vídeo não começa com um cabeçalho de sequência");
-    fim[QUADROS] = (uint32_t)tam;
+    fim[QUADROS * m] = (uint32_t)tam;
     memcpy(fluxo + tam, "\0\0\1\xb7", 4); tam += 4 + MARGEM * 2; /* fim de sequência e zeros */
 
     if (!(disco = fopen(argv[1], "r+b"))) morre("não abri o disco para gravar");
@@ -122,19 +123,19 @@ int main(int argc, char **argv)
             setor++;
         }
         if (!total || k != total) morre("quadro incompleto no disco");
-        /* O quadro q sai quando o seguinte (índice q) está inteiro no anel, com a margem. */
-        uint32_t precisa = fim[q] + MARGEM, gasto = q > 1 ? fim[q - 1] : 0;
+        /* As imagens do quadro q saem quando a seguinte (índice q * m) está inteira no anel, com a margem. */
+        uint32_t precisa = fim[q * m] + MARGEM, gasto = q > 1 ? fim[(q - 1) * m] : 0;
         cabe = (uint32_t)total * 2016 - CAB;
         usado = (uint32_t)tam - pos < cabe ? (uint32_t)tam - pos : cabe;
         if (pos + usado > gasto + ADIANTE) usado = gasto + ADIANTE > pos ? gasto + ADIANTE - pos : 0;
         if (pos + usado < precisa) { fprintf(stderr, "ERRO: o quadro %d precisa de %u bytes e só chegaram %u: baixe a taxa\n", q, precisa, pos + usado); return 1; }
         if (pos + usado - precisa < folga) folga = pos + usado - precisa;
-        while (g <= QUADROS && (grupo[g] == UINT32_MAX || grupo[g] < pos)) g++;
-        if (g <= QUADROS && grupo[g] < pos + usado) gop = (grupo[g] - pos) | (uint32_t)(g + 1) << 16;
+        while (g <= QUADROS * m && (grupo[g] == UINT32_MAX || grupo[g] < pos)) g++;
+        if (g <= QUADROS * m && grupo[g] < pos + usado) gop = (grupo[g] - pos) | (uint32_t)(g + 1) << 16;
         memset(dados, 0, sizeof(dados));
         le16(dados, 32); le16(dados + 2, 0x3800); le16(dados + 4, 1); le16(dados + 6, 2); le16(dados + 8, 0x7fc0); /* MDEC: quadro vazio */
         le32(dados + 12, MAGICA); le32(dados + 16, (uint32_t)q); le32(dados + 20, pos); le32(dados + 24, usado);
-        le32(dados + 28, precisa); le32(dados + 32, gop);
+        le32(dados + 28, precisa); le32(dados + 32, gop); le32(dados + 36, (uint32_t)m);
         memcpy(dados + CAB, fluxo + pos, usado);
         pos += usado;
         for (int i = 0; i < total; i++) {
@@ -156,6 +157,6 @@ int main(int argc, char **argv)
         if (fwrite(outra, 1, sizeof(outra), disco) != sizeof(outra)) morre("gravação falhou");
     }
     if (fclose(disco)) morre("gravação falhou ao fechar");
-    printf("ok: %d quadros, %u bytes de vídeo, menor folga %u bytes\n", QUADROS, (unsigned)fim[QUADROS], (unsigned)folga);
+    printf("ok: %d imagens, %d q/s, %u bytes de vídeo, menor folga %u bytes\n", QUADROS * m, 15 * m, (unsigned)fim[QUADROS * m], (unsigned)folga);
     return 0;
 }

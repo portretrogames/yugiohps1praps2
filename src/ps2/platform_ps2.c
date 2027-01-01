@@ -1032,6 +1032,11 @@ void Ps2_MovieFrame(int rgb24)
         }
     } else if (total) {
         printf("ps2: video terminou (%u quadros)\n", total);
+        if (Video640_Ativo()) {
+            unsigned d[5];
+            GsGpu_VideoDuracoes(d);
+            printf("ps2: video640: imagens por VBlanks na tela: 1: %u, 2: %u, 3: %u, 4: %u, 5 ou mais: %u\n", d[0], d[1], d[2], d[3], d[4]);
+        }
         Video640_Fim();
         total = frames = 0;
         Ps2_LogSave();

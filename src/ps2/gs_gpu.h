@@ -11,6 +11,8 @@ void GsGpu_Load(int x, int y, int w, int h);
 void GsGpu_Fill(int x, int y, int w, int h, uint32_t rgb);
 void GsGpu_Move(int sx, int sy, int dx, int dy, int w, int h);
 int GsGpu_Stale(int x, int y, int w, int h);
+void GsGpu_VideoMeio(void);
+void GsGpu_VideoDuracoes(unsigned saida[5]);
 void GsGpu_Present(const uint16_t *vram, int x, int y, int w, int h, int rgb24);
 unsigned GsGpu_Stats(unsigned *tiles);
 void GsGpu_ReadVram(uint16_t *out);

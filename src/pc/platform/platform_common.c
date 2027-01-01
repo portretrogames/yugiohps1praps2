@@ -641,6 +641,12 @@ void Platform_PollTime(void)
     sigset_t set, previous;
     if (!virtual_clock()) {
         service();
+#ifdef MEMORIES_PS2
+        {
+            void GsGpu_VideoMeio(void); /* src/ps2/gs_gpu.c */
+            if (!servicing) GsGpu_VideoMeio();
+        }
+#endif
         return;
     }
     if (next_vblank && virtual_now + DETERMINISTIC_STEP >= next_vblank) pace();

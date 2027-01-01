@@ -82,10 +82,16 @@ static int compose_page = COMPOSE_PAGE;
 static volatile uint64_t dispfb_pendente;
 static volatile int dispfb_armado;
 static int na_vblank;
+/* Vídeo 640x480: o VBlank em que a troca armada vale, o da última troca e quantas duraram 1, 2, 3, 4 e 5 ou mais. */
+static volatile unsigned vblank_n, troca_quando, troca_ultima, duracoes[5];
 static int on_vblank_dispfb(int cause)
 {
     (void)cause;
-    if (dispfb_armado) {
+    vblank_n++;
+    if (dispfb_armado && (int)(vblank_n - troca_quando) >= 0) {
+        unsigned d = vblank_n - troca_ultima;
+        troca_ultima = vblank_n;
+        duracoes[d > 5 ? 4 : d - 1]++;
         *GS_DISPFB1 = dispfb_pendente;
         *GS_DISPFB2 = dispfb_pendente;
         dispfb_armado = 0;
@@ -723,7 +729,8 @@ void GsGpu_Show(int x, int y, int w, int h, int rgb24)
     display(0, VRAM_FBW, PSM_CT16, x & 1023, y & 511, w, h, h > 256);
 }
 
-/* A imagem nova do vídeo 640x480 (video640.c) na tela. */
+/* A imagem nova do vídeo 640x480 (video640.c) na tela, no próximo VBlank. A 30 q/s, 2 VBlanks depois da anterior:
+ * o quadro do jogo varia de 3 a 5 VBlanks (disco), e sem isto o movimento tremia. A espera a mais é de 1 VBlank. */
 static void mostra_640(void)
 {
     extern void gsr_cache_perdido(void); /* kit_gs_render.c */
@@ -756,9 +763,33 @@ static void mostra_640(void)
     }
     gsr_cache_perdido();
     wait_idle();
+    troca_quando = vblank_n;
+    if (Video640_Trinta()) {
+        unsigned par = troca_ultima + 2;
+        int falta = (int)(par - vblank_n);
+        if (falta == 1 || falta == 2) troca_quando = par;
+    }
     na_vblank = 1;
     display(page, 10, PSM_CT32, 0, 0, 640, h, 0);
     na_vblank = 0;
+}
+
+/* A segunda imagem de cada quadro do vídeo a 30 q/s: chamada enquanto o jogo espera o disco
+ * (Platform_PollTime), fora de qualquer interrupção. */
+void GsGpu_VideoMeio(void)
+{
+    if (!active || !Video640_Ativo() || shown_fbw != 10) return;
+    if (!Video640_Meio() || dispfb_armado) return; /* a primeira do par ainda não entrou na tela */
+    flush();
+    Video640_MeioFoi();
+    mostra_640();
+}
+
+/* Para o log do fim do vídeo: quantos VBlanks cada imagem ficou na tela. */
+void GsGpu_VideoDuracoes(unsigned saida[5])
+{
+    int i;
+    for (i = 0; i < 5; i++) saida[i] = duracoes[i], duracoes[i] = 0;
 }
 
 void GsGpu_Present(const uint16_t *vram, int x, int y, int w, int h, int rgb24)

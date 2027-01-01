@@ -450,6 +450,12 @@ def main():
     libraries = ["-L" + PS2SDK + "/ee/lib", "-L" + PS2SDK + "/ports/lib", "-L" + GSKIT + "/lib",
                  "-lmpeg", "-lgskit", "-ldmakit", "-lpatches", "-laudsrv", "-lpad", "-lfileXio", "-lfreetype", "-lpng", "-lz",
                  "-ldebug", "-leedebug", "-lgraph", "-ldma", "-lm"]
+    # A libmpeg do ps2sdk com a cor corrigida: fica fora da cópia reescrita e das opções do port; entra antes do -lmpeg.
+    for name in ("libmpeg.c", "rg_do_mc.S"):
+        out = f"{gen}/{name}.o"
+        run([CC, "-D_EE", "-O2", "-G0", "-I" + PS2SDK + "/ee/include", "-I" + PS2SDK + "/common/include",
+             "-I" + os.path.join(ROOT, "src/ps2/libmpeg"), "-c", os.path.join(ROOT, "src/ps2/libmpeg", name), "-o", out])
+        generated.append(out)
     objects = [obj(s) for s in game + native] + generated
     with open(f"{build}/objects.txt", "w") as handle:
         # Entre aspas: o caminho do projeto pode ter espaços.
