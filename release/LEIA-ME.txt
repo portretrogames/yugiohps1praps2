@@ -1,4 +1,4 @@
-Yu-Gi-Oh! Forbidden Memories - port nativo para PlayStation 2 (v0.3.4 beta)
+Yu-Gi-Oh! Forbidden Memories - port nativo para PlayStation 2 (v0.3.5 beta)
 https://github.com/portretrogames/yugiohps1praps2
 
 COMO JOGAR

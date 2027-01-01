@@ -36,6 +36,14 @@ ou do FM Recompiled pedirem para mudar ou retirar alguma coisa, a gente atende.
 - **[ps2sdk-ports](https://github.com/ps2dev/ps2sdk-ports)** — libpng, zlib e FreeType compiladas
   para o PS2.
 
+## A abertura em alta resolução (criador do port)
+
+- **[Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN)** (Xintao Wang, BSD-3): a rede `realesr-animevideov3`, que
+  melhora a imagem.
+- **[RIFE](https://github.com/hzwer/Practical-RIFE)** (hzwer, MIT) e
+  **[rife-ncnn-vulkan](https://github.com/nihui/rife-ncnn-vulkan)** (nihui, MIT): a rede que cria os quadros do meio.
+- Textos das licenças em `tools/ps2/creator/abertura/modelos/LICENCAS.txt`.
+
 ## Para testar e rodar
 
 - **[PCSX2](https://github.com/PCSX2/pcsx2)** — o emulador de PS2 em que o port foi testado e

@@ -179,6 +179,12 @@
   footer .lock { color: var(--ok); }
   @media (max-width: 620px) { .files { grid-template-columns: 1fr; } .steps li span.label { display: none; } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+.opening{display:flex;gap:12px;align-items:flex-start;margin:14px 0;padding:12px 14px;border:1px solid rgba(248,216,120,.35);border-radius:10px;text-align:left;cursor:pointer}
+.opening[hidden],#skipActions[hidden]{display:none}
+.opening input{width:20px;height:20px;margin-top:2px;accent-color:#d8a838;flex:none}
+.opening b{display:block}
+.opening small{display:block;opacity:.8;margin-top:3px;line-height:1.4}
+.opening.off{opacity:.6;cursor:default}
 </style>
 </head>
 <body>
@@ -266,11 +272,16 @@
       <h2>Criar o port</h2>
       <div class="divider"><span></span></div>
       <div class="summary" id="summary"></div>
+      <label class="opening" id="opening">
+        <input type="checkbox" id="hd">
+        <span><b>Abertura em alta resolução</b><small id="hdText">Conferindo a placa de vídeo…</small></span>
+      </label>
       <div class="actions" id="makeActions">
         <button class="ghost" id="back2">Voltar</button>
         <button class="gold" id="make">Criar o port</button>
         <button class="gold" id="makeDirect" hidden>Gravar direto no pendrive</button>
       </div>
+      <div class="actions" id="skipActions" hidden><button class="ghost" id="skip">Pular e usar a abertura original</button></div>
       <div class="bar" id="bar"><i></i></div>
       <div class="status" id="status"></div>
       <div class="done" id="done">
@@ -293,9 +304,14 @@
 /*__CORE__*/
 </script>
 <script>
+/*__ABERTURA__*/
+</script>
+<script>
 const ELF_GZ_B64 = "__ELF_B64__";
 /* A tradução (languages/pt-br.txt), que vai junto na ISO e no aplicativo. */
 const PTBR_GZ_B64 = "__PTBR_B64__";
+/* As redes que melhoram a abertura (tools/ps2/creator/abertura/modelos). */
+const MODELOS = __MODELOS__;
 const $ = (id) => document.getElementById(id);
 const state = { bin: null, cue: null, cueInfo: null, check: null, format: null, elf: null, ticket: 0, url: null };
 /* Texto que vem de fora (nomes de arquivo, o .cue, mensagens de erro) entra como texto, nunca como HTML. */
@@ -410,7 +426,41 @@ function prepareStep3() {
   $("bar").classList.remove("show");
   $("status").textContent = "";
   $("makeActions").hidden = false;
+  $("opening").hidden = false;
+  offerHd();
 }
+
+/* A abertura em 640x480 precisa da placa de vídeo pelo navegador (WebGPU). Sem ela, o port sai com a original. */
+let hdOk = null;
+async function offerHd() {
+  hdOk ??= Abertura.pode().then((ok) => { $("hd").checked = ok; return ok; });
+  const ok = await hdOk;
+  $("hd").disabled = !ok;
+  $("opening").classList.toggle("off", !ok);
+  $("hdText").textContent = ok
+    ? "O vídeo de abertura do seu disco é melhorado aqui, para 640x480 a 30 quadros por segundo. Leva de um a vários minutos, conforme a placa de vídeo."
+    : "Este navegador não dá acesso à placa de vídeo. O port sai com a abertura original. No computador, tente o Chrome ou o Edge atualizado.";
+}
+
+/* O disco que vai no port: com a abertura melhorada, se o jogador quis e deu certo. */
+async function disc() {
+  state.note = "";
+  if (!$("hd").checked) return state.bin;
+  if (state.hd && state.hd.from === state.bin) return state.hd.bin; /* já feita, para o outro formato */
+  const stop = state.stop = { agora: false };
+  $("skipActions").hidden = false;
+  try {
+    const model = async (n) => ({ param: MODELOS[n].param, bin: await YFM.gunzipBase64(MODELOS[n].bin) });
+    const r = await Abertura.melhora(state.bin, model, (p, text) => { if (!stop.agora) progress(p, text); }, stop);
+    state.hd = { from: state.bin, bin: r.bin };
+    return r.bin;
+  } catch (e) {
+    console.error(e);
+    state.note = e.cancelado ? "O port foi criado com a abertura original." : `Não deu para melhorar a abertura (${e.message}). O port foi criado com a abertura original.`;
+    return state.bin;
+  } finally { $("skipActions").hidden = true; $("skip").disabled = false; }
+}
+$("skip").onclick = () => { if (state.stop) state.stop.agora = true; $("skip").disabled = true; $("status").textContent = "Parando…"; };
 
 function progress(fraction, text) {
   $("bar").classList.add("show");
@@ -444,7 +494,8 @@ function download(blob, name) {
 
 function finish(kind) {
   progress(1);
-  $("status").textContent = "";
+  $("status").textContent = state.note || "";
+  $("opening").hidden = true;
   /* O "Voltar" continua, para criar o outro formato sem recarregar a página. */
   $("make").hidden = $("makeDirect").hidden = true;
   const how = {
@@ -473,32 +524,38 @@ function fail(e) {
   $("make").disabled = $("makeDirect").disabled = false;
 }
 
+/* Durante a criação nada muda de baixo dela. */
+function lock(on) {
+  for (const id of ["make", "makeDirect", "back2"]) $(id).disabled = on;
+  $("hd").disabled = on || $("opening").classList.contains("off");
+}
+
 $("make").onclick = async () => {
-  $("make").disabled = $("makeDirect").disabled = true;
+  lock(true);
   try {
-    const bytes = await elf();
+    const game = await disc(), bytes = await elf();
     if (state.format === "iso") {
       progress(0.5, "Montando a ISO…");
-      const iso = YFM.buildIso(bytes, state.bin, state.ptbr);
+      const iso = YFM.buildIso(bytes, game, state.ptbr);
       download(iso, YFM.ISO_NAME);
       finish("iso");
     } else {
-      const zip = await YFM.buildApp(bytes, state.bin, (p) => progress(0.08 + p * 0.9, `Conferindo o jogo (CRC)… ${Math.round(p * 100)}%`), state.ptbr);
+      const zip = await YFM.buildApp(bytes, game, (p) => progress(0.08 + p * 0.9, `Conferindo o jogo (CRC)… ${Math.round(p * 100)}%`), state.ptbr);
       download(zip, "YFM_PS2_app.zip");
       finish("app");
     }
-  } catch (e) { fail(e); }
+  } catch (e) { fail(e); } finally { lock(false); }
 };
 
 $("makeDirect").onclick = async () => {
   let root;
   try { root = await window.showDirectoryPicker({ mode: "readwrite" }); } catch { return; }
-  $("make").disabled = $("makeDirect").disabled = true;
+  lock(true);
   try {
-    const bytes = await elf();
-    await YFM.writeAppTo(root, bytes, state.bin, (p) => progress(0.08 + p * 0.9, `Copiando para o pendrive… ${Math.round(p * 100)}%`), state.ptbr);
+    const game = await disc(), bytes = await elf();
+    await YFM.writeAppTo(root, bytes, game, (p) => progress(0.08 + p * 0.9, `Copiando para o pendrive… ${Math.round(p * 100)}%`), state.ptbr);
     finish("direct");
-  } catch (e) { fail(e); }
+  } catch (e) { fail(e); } finally { lock(false); }
 };
 
 if (!("DecompressionStream" in window)) verdict("bad", "!", "Navegador antigo", ["Use um Chrome, Edge ou Firefox atualizado."]);

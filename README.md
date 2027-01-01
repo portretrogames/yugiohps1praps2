@@ -35,7 +35,7 @@ disco e o formato. Tudo acontece no navegador, e o jogo não é enviado para lug
   no Edge dá para gravar direto no pendrive.
 
 A página também está solta na página da release, para baixar só ela. Ela não fica no código do
-repositório (tem uns 7 MB, com o ELF dentro); o o `build.sh` gera uma nova em `release/criar-port.html` a cada build.
+repositório (tem uns 18 MB, com o ELF e as redes da abertura dentro); o `build.sh` gera uma nova em `release/criar-port.html` a cada build.
 
 ### Pelo ELF (pendrive)
 
@@ -95,7 +95,7 @@ Testado no PCSX2 e num PS2 de verdade (USB exFAT, pelo OPL):
 | Abertura, título, menus, nome, prólogo, montar deck | funciona |
 | Duelos (mão, campo 3D, estrelas, fusão, campos, CPU) | funciona, 60 fps |
 | Batalha 3D dos monstros (Quadrado) | funciona |
-| Vídeos (STR) | funciona, 15 fps (o ritmo do original), sem rasgos; abertura em 640x480 a 30 fps com uma cópia do disco preparada ([como fazer](tools/ps2/abertura/LEIA-ME.md)) |
+| Vídeos (STR) | funciona, 15 fps (o ritmo do original), sem rasgos; abertura em 640x480 a 30 fps pela opção do criador do port ([como funciona](tools/ps2/creator/abertura/LEIA-ME.md)) |
 | Som | funciona (mixado a 22 kHz) |
 | Save / load | funciona: 5 slots em `YFM-SAVE/saves/` |
 | Português (BR) | textos, menus, cartas e descrições; nomes das cartas como na dublagem brasileira |

@@ -4,7 +4,7 @@ núcleo (core.js) e o ELF do port embutidos (gzip + base64).
 
     python3 tools/ps2/make_creator.py [ELF] [saída]
 """
-import base64, datetime, gzip, os, subprocess, sys
+import base64, datetime, gzip, json, os, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -39,9 +39,22 @@ def main():
     if os.path.exists(ptbr_path):
         with open(ptbr_path, "rb") as f:
             ptbr = base64.b64encode(gzip.compress(f.read(), 9, mtime=0)).decode("ascii")
-    if "</script" in core.lower():
-        sys.exit("criar-port: core.js tem '</script', que fecharia a tag na página")
-    for key, value in (("/*__CORE__*/", core), ("__ELF_B64__", b64), ("__PTBR_B64__", ptbr),
+    # A abertura em 640x480: o código e as duas redes (tools/ps2/creator/abertura/).
+    video = os.path.join(HERE, "creator", "abertura")
+    opening = ""
+    for name in ("disco.js", "mpeg2.js", "rede.js", "abertura.js"):
+        with open(os.path.join(video, name), encoding="utf-8") as f:
+            opening += f.read()
+    models = {}
+    for name in ("imagem", "meio"):
+        with open(os.path.join(video, "modelos", name + ".param"), encoding="utf-8") as f:
+            param = f.read()
+        with open(os.path.join(video, "modelos", name + ".pesos"), "rb") as f:
+            models[name] = {"param": param, "bin": base64.b64encode(gzip.compress(f.read(), 9, mtime=0)).decode("ascii")}
+    if "</script" in (core + opening).lower():
+        sys.exit("criar-port: o código tem '</script', que fecharia a tag na página")
+    for key, value in (("/*__CORE__*/", core), ("/*__ABERTURA__*/", opening), ("__MODELOS__", json.dumps(models)),
+                       ("__ELF_B64__", b64), ("__PTBR_B64__", ptbr),
                        ("__VERSION__", version())):
         if key not in page:
             sys.exit(f"criar-port: {key} não está em creator.html")
